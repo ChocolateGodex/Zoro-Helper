@@ -43,7 +43,7 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 - Friendly `/fight` duels that the challenged player must accept.
 - Dice rolls, coin flips, free `/777` slots, rock-paper-scissors, quizzes, riddles and quick blackjack.
 - Timed pirate adventures, achievement badges, a choice picker and an oracle.
-- A built-in bank of over 6,000 playable arithmetic puzzles, with five quiz commands.
+- Five arithmetic quiz commands with dynamically generated puzzles.
 - Group-local crews with captains and rankings, and native Telegram polls.
 
 Berries and all prizes are **fictional points only**: no real-money purchases, payouts or payment integration.
@@ -206,7 +206,7 @@ Everything in this game is fictional and confined to each Telegram group. Berrie
 | `/dice` · `/roll` · `/flip` | Roll a die or flip a coin. |
 | `/777` | Free slot spin once per minute: matching symbols can win Berries. |
 | `/rps` · `/quiz` · `/riddle` · `/fortune` | Play button games or read a fortune. |
-| `/mathquiz` | A randomly selected pirate arithmetic puzzle from all categories. |
+| `/mathquiz` | A dynamically generated pirate arithmetic puzzle from all categories. |
 | `/supplyquiz` · `/navquiz` · `/crewquiz` · `/sharequiz` | Play addition, subtraction, multiplication or division challenges. |
 | `/blackjack` | A free quick hand: you stand on two cards and the dealer draws to 17. No wager is taken. |
 | `/choose A \| B` · `/8ball QUESTION` | Let the compass choose or ask the pirate oracle. |
@@ -214,7 +214,68 @@ Everything in this game is fictional and confined to each Telegram group. Berrie
 | `/work` · `/fish` · `/voyage` · `/cook` · `/explore` | Complete timed adventures for fictional Berries and XP. |
 | `/mission` · `/scavenge` · `/rescue` · `/dig` · `/deliver` | More timed adventures with their own cooldowns. |
 
-Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Adventure cooldowns are stored in SQLite and persist across restarts. Each adventure has a separate cooldown. The five arithmetic quiz commands share a one-minute cooldown; a correct answer awards 40 Berries and 10 XP. Their question bank is embedded in `main.py`. Button games expire after five minutes and do not survive a restart.
+Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Adventure cooldowns are stored in SQLite and persist across restarts. Each adventure has a separate cooldown. The five arithmetic quiz commands share a one-minute cooldown; a correct answer awards 40 Berries and 10 XP. Questions are generated at play time; no oversized question bank is stored. Button games expire after five minutes and do not survive a restart.
+
+## 🏦 Bank, quests and reminders
+
+| Command | Action |
+| --- | --- |
+| `/bank` | Show wallet and bank balances for this group. |
+| `/deposit AMOUNT` | Move Berries into your bank; `all` is supported. |
+| `/withdraw AMOUNT` | Move Berries back to your wallet; `all` is supported. |
+| `/networth` | Show the combined fictional Berries balance. |
+| `/banktop` | Show the group’s top ten bank balances. |
+| `/quest` | Open the daily quest; complete three eligible hunts after opening it. |
+| `/claimquest` | Claim the quest reward once; quests reset at midnight UTC. |
+| `/shield` | Check your current shield time. |
+| `/pvpstatus` | Check whether you have opted into Hunt Down. |
+| `/cooldowns` | View the main game cooldowns. |
+| `/tictactoe` | Reply to a human player to invite them; they must accept. |
+| `/onepiecequiz` | Answer a One Piece trivia question. |
+| `/scramble` | Solve a scrambled pirate word. |
+| `/remindme 10m TEXT` | Schedule a reminder in the current chat, one minute to 30 days ahead. |
+| `/reminders` | List your pending and failed reminders in this chat. |
+| `/cancelreminder ID` | Cancel one of your own reminders in this chat. |
+
+Reminder text is delivered to the same chat in which it was created and is visible to its members. Use a private chat for private reminders. The bot stores reminders in SQLite, allows five pending reminders per user per chat, and checks roughly every 20 seconds while running. Failed deliveries, including interrupted sends after a restart, remain marked failed and must be recreated; delivery is not guaranteed. Tic-tac-toe and quiz sessions expire after five minutes and do not survive a restart. Bank savings are protected from the game's `/attack` and `/steal` actions, which target the wallet only.
+
+## 🛡 Security and moderation history
+
+Admins can use `/security` to view core protection switches, and `/setantiflood on|off`, `/setantiraid on|off` and `/setcaptcha on|off` to control them. `/modlog` shows recent recorded manual moderation actions for the current group; it is not a complete record of automatic actions or actions performed outside the bot. `/clearmodlog confirm` deletes that history. `/resetrules`, `/resetwelcome` and `/resetgoodbye` restore the corresponding default text. `/clearallnotes confirm`, `/clearallfilters confirm` and `/clearblocklist confirm` permanently remove the respective data for the group. Back up the data directory before destructive changes.
+
+## 🃏 One Piece character cards
+
+The bot includes a real snapshot of the [One Piece API character catalogue](https://www.onepieceapi.com/). The bundled snapshot contains 1,434 distinct character records, including 906 portrait URLs, retrieved on 1 December 2026. It is included in `main.py` and seeded into SQLite on first run; this is real catalogue data, not a generated question bank. Character details and portraits depend on the upstream source, which can be incomplete, incorrect, changed or temporarily unavailable. It is not possible to guarantee that it is the latest or complete One Piece database.
+
+This is an unofficial fan project. The API describes itself as educational and non-commercial, and its software as MIT-licensed. The code licence does not grant rights to One Piece characters or artwork; portraits belong to their respective owners. The bot links to and retrieves portraits from the API host, does not embed the image files, and falls back to text if a portrait is unavailable. Obtain appropriate rights for your use and follow the source's terms. The bot downloads a portrait from the source when a card is displayed; Telegram receives the converted image. No token or API key is needed.
+
+| Command | Action |
+| --- | --- |
+| `/cardboxes` | Show box prices and exact tier chances. |
+| `/draw free` | Claim one free card every 24 hours per user per group. |
+| `/draw bronze` | Open a 250 Berries Bronze Box. |
+| `/draw silver` | Open a 750 Berries Silver Box. |
+| `/draw gold` | Open a 2,000 Berries Gold Box. |
+| `/draw roger` | Open a 5,000 Berries Red Gold Roger Box. |
+| `/collection [page]` | List your cards and their individual IDs in the current group. |
+| `/card ID` | Show a card you own with its portrait. |
+| `/cardsearch NAME` | Search the bundled/refreshed character catalogue. |
+| `/character UUID` | View character details and a link to the source. |
+| `/trade YOUR_CARD_ID THEIR_CARD_ID` | Reply to another player to offer a one-for-one card swap. |
+| `/cardtrades` | List pending card trades involving you. |
+| `/refreshcards` | Bot owner only, in DM: fetch all current catalogue pages and install them atomically. |
+
+Each box yields one card from characters with a portrait. Fictional Berries are taken from the group wallet, not the bank. Rarity is an **original game classification**, derived from the highest bounty in the source: common below 50 million or unknown, uncommon 50 million+, rare 300 million+, epic 1 billion+, and legendary 3 billion+. These thresholds are not official One Piece rankings. Each tier roll uses cryptographic randomness and then selects uniformly within that tier. If a tier has no eligible portraits after an update, the remaining tier weights are renormalized. The Red Gold Roger Box has the highest legendary chance but **does not guarantee Gol D. Roger**. Odds:
+
+| Box | Common | Uncommon | Rare | Epic | Legendary |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Free | 76% | 18% | 5% | 1% | 0% |
+| Bronze | 60% | 25% | 12% | 3% | 0% |
+| Silver | 35% | 35% | 22% | 7% | 1% |
+| Gold | 15% | 25% | 37% | 20% | 3% |
+| Red Gold Roger | 5% | 10% | 35% | 35% | 15% |
+
+Trading is group-specific. Reply to the other player with both individual card IDs. Only the recipient can accept or decline, and only the proposer can cancel. Offers expire after ten minutes. Cards remain with their owners until acceptance, when ownership is rechecked and both cards move together in one SQLite transaction. Conflicting or stale offers cannot duplicate cards. Offers and ownership survive a restart; they are not locked while awaiting acceptance. `/refreshcards` retains owned cards and the previous catalogue if the download or validation fails. It requires Internet access and depends on the source remaining compatible. Back up the data directory to retain collections and balances.
 
 ## 🚢 Crews and polls
 

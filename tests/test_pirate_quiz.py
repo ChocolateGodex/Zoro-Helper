@@ -20,23 +20,19 @@ class PirateQuizTests(unittest.IsolatedAsyncioTestCase):
         message=SimpleNamespace(text=command,reply_text=AsyncMock(),reply_to_message=None,chat_id=-1)
         return SimpleNamespace(effective_user=user,effective_message=message,effective_chat=SimpleNamespace(id=-1,type='supergroup'))
 
-    def test_quiz_bank_is_valid_and_unique(self):
-        bank=main.PUZZLE_BANK
-        self.assertGreaterEqual(len(bank),6000)
-        self.assertEqual(len(set(bank)),len(bank))
-        for row in bank:
-            category,question,correct,wrong1,wrong2=row.split('|')
-            correct,wrong1,wrong2=map(int,(correct,wrong1,wrong2))
-            x,y=map(int,re.findall(r'\d+',question))
-            self.assertEqual(len({correct,wrong1,wrong2}),3)
-            if category=='S': expected=x+y
-            elif category=='N': expected=x-y
-            elif category=='C': expected=x*y
-            elif category=='D':
-                self.assertEqual(x%y,0)
-                expected=x//y
-            else: self.fail('Unexpected category')
-            self.assertEqual(correct,expected)
+    def test_generated_questions_are_correct(self):
+        for category in ('S','N','C','D'):
+            for _ in range(100):
+                question,choices,correct=main.make_pirate_puzzle(category)
+                x,y=map(int,re.findall(r'\d+',question))
+                self.assertEqual(len(set(choices)),3)
+                if category=='S': expected=x+y
+                elif category=='N': expected=x-y
+                elif category=='C': expected=x*y
+                else:
+                    self.assertEqual(x%y,0)
+                    expected=x//y
+                self.assertEqual(int(choices[correct]),expected)
 
     async def test_mathquiz_correct_answer_awards_once(self):
         u=self.update('/mathquiz')
@@ -59,8 +55,6 @@ class PirateQuizTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('reopens',u.effective_message.reply_text.call_args.args[0])
 
     def test_format_symbols_and_size(self):
-        source=Path(main.__file__).read_bytes()
-        self.assertGreaterEqual(len(source),500*1024)
         text=self.z.decorate('Ahoy!')
         for symbol in ('╔══════════════════════╗','╚══════════════════════╝','✦','────୨ৎ────'):
             self.assertIn(symbol,text)

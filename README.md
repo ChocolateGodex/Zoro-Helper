@@ -19,6 +19,12 @@ Zoro Helper combines **group management** with a playful **One Piece–inspired 
 
 **This is an original, unofficial fan project inspired by group-management bots such as Rose and GroupHelp.** It is not affiliated with those services or the owners of One Piece, and it does not reproduce all their features. It is a working foundation rather than a claim of full feature parity.
 
+### 👑 For the bot owner
+
+- A private `/owner` panel restricted to your configured Telegram user ID.
+- View bot statistics and a paginated list of known groups, with group details and Telegram member counts when available.
+- Preview, confirm and stop plain-text broadcasts. Group ads go only to groups whose admins enable them; private announcements go only to users who subscribe.
+
 ### 🛡 For your moderators
 
 - Ban, unban, kick, temporary mute and unmute with Telegram administrator permission checks.
@@ -60,10 +66,11 @@ cp .env.example .env
 nano .env
 ```
 
-Add your BotFather token:
+Add your BotFather token and your numeric Telegram user ID:
 
 ```dotenv
 BOT_TOKEN=your_botfather_token
+OWNER_ID=123456789
 DATA_DIR=/data
 ```
 
@@ -77,7 +84,33 @@ docker compose up -d --build
 docker compose logs -f zoro-helper
 ```
 
-Then open a private chat with your bot and send `/start`. In your group, use `/help` and `/settings`. Test moderation carefully in a private test group before enabling it for a real community.
+Then open a private chat with your bot and send `/start`; the configured owner can also use `/owner`. In your group, use `/help` and `/settings`. Test moderation carefully in a private test group before enabling it for a real community.
+
+### Optional: run the single Python file directly
+
+All application code, settings defaults and database logic live in `main.py`. For a non-Docker local installation, install Python 3.10+ and the one dependency, then run:
+
+```bash
+python -m pip install 'python-telegram-bot[job-queue]==21.11.1'
+export BOT_TOKEN='your_botfather_token'
+export OWNER_ID='123456789'
+python main.py
+```
+
+Without `DATA_DIR`, direct execution stores SQLite in `./data`; Docker sets `/data`. Alternatively, fill in `BOT_TOKEN_FALLBACK` and `OWNER_ID_FALLBACK` at the top of `main.py` locally. Environment variables take precedence. Environment variables are recommended because a token typed into source code can accidentally be committed or shared. **Never commit a real token.**
+
+`requirements.txt`, Docker/Compose files, deployment manifests, tests and documentation remain as optional support files; the running application imports no local Python modules.
+
+### Upgrade an existing installation
+
+Keep your existing `data/` directory and add your numeric `OWNER_ID` to `.env`, then run:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Your existing SQLite data remains in place. Older known group IDs are imported from the existing database as **unverified**; new group events and messages mark groups active. Telegram does not provide a way for a bot to list every group it has previously joined, so groups with no stored history may appear only after the bot receives a new event or message there.
 
 ### 3. Configure your crew
 
@@ -122,6 +155,7 @@ For restrictions, a numeric user ID can be supplied instead of a reply, e.g. `/b
 | Anti-flood | Off | Delete messages after 5 in 10 seconds from one non-admin user. |
 | CAPTCHA | Off | Temporarily restrict new human members and ask a small math question. |
 | Welcome | On | Send a customizable greeting to newly joined human members. |
+| Owner group ads | Off | Allow the bot owner to broadcast ads/announcements to this group. |
 
 Locks, filters and activity XP need the bot to receive ordinary group messages. Admin messages are exempt from automatic locks and flood rules. The role cache lasts up to 30 seconds and is also invalidated when Telegram sends a member-status update. Anti-flood counters are in memory and reset on restart. Link detection is basic, not a guarantee against every possible spam technique.
 
@@ -146,6 +180,17 @@ Locks, filters and activity XP need the bot to receive ordinary group messages. 
 
 Creating or removing these items is restricted to group admins. Names and triggers are single words using letters, digits, `_` or `-`. Matching is case-insensitive substring matching, so short terms may match inside other words. Only the first matching filter replies. Settings are separate for each group.
 
+## 👑 Bot owner panel & broadcasts
+
+Set `OWNER_ID` to **your numeric Telegram user ID**, restart the bot, and open `/owner` in a private chat. The panel is separate from group-admin settings: only that configured owner can access owner buttons, compose broadcasts or view the global group list.
+
+- **Bot statistics:** known/active/unverified/left groups, groups allowing ads, distinct observed group players, private users who started the bot, and announcement subscribers. These are stored/observed counts, not a census of all Telegram users.
+- **All known groups:** paginated group names, IDs, membership status and ad opt-in. Tap a group to request its current member count from Telegram; it may be unavailable if the bot lacks access.
+- **Group ads:** a group admin must enable **Owner group ads** in that group’s `/settings`. It is **off by default**. Only groups currently recorded as active and opted in are eligible. Group admins can turn it off at any time.
+- **Private announcements:** users open `/start` in a private chat and choose **Subscribe to announcements**. They can unsubscribe using `/start` again. Merely starting the bot does not subscribe them.
+
+To broadcast: **/owner → Broadcast / ads → choose audience → send text → review → Confirm send**. Use **Stop broadcast** to stop further sends. The bot rechecks each recipient’s opt-in before sending, spaces sends by at least 1.25 seconds, and respects Telegram `RetryAfter` delays. Failed sends are counted; confirmation by Telegram is not proof the message was read. Only plain text is supported. The queue and draft are in memory: they are not resumed after a restart, and an in-flight message might still arrive after Stop. Only one broadcast runs at a time.
+
 ## 💰 The pirate economy
 
 | Command | Adventure |
@@ -168,7 +213,7 @@ Ordinary group messages can earn 2 XP, at most once every 30 seconds per user pe
 ## 📚 Command map
 
 ```text
-/start  /help  /settings  /id  /rules
+/start  /owner  /help  /settings  /id  /rules
 /setrules  /setwelcome  /warnlimit
 /ban  /unban  /kick  /mute  /unmute  /warn  /unwarn  /warns
 /del  /purge  /pin  /report
@@ -187,8 +232,8 @@ The app is a long-running **worker** using Telegram long polling. It does not ne
 | Platform | How to deploy |
 |:--|:--|
 | Docker / VPS | Follow Quick start on any Linux host with Docker and Compose. |
-| Railway | Deploy this GitHub repo with the included `railway.json`; add a persistent volume at `/data`, set `BOT_TOKEN` and `DATA_DIR=/data`, and run one replica. |
-| Render | Create a Docker background worker or use `render.yaml`; set `BOT_TOKEN`, attach a persistent disk at `/data`, and run one instance. Disk-capable plans may incur charges. |
+| Railway | Deploy this GitHub repo with the included `railway.json`; add a persistent volume at `/data`, set `BOT_TOKEN`, `OWNER_ID` and `DATA_DIR=/data`, and run one replica. |
+| Render | Create a Docker background worker or use `render.yaml`; set `BOT_TOKEN` and `OWNER_ID`, attach a persistent disk at `/data`, and run one instance. Disk-capable plans may incur charges. |
 | AWS EC2 | Launch a Linux instance, install Docker and Compose, then follow Quick start. |
 | Google Compute Engine | Create a Linux VM, install Docker and Compose, then follow Quick start. |
 | Azure Virtual Machines | Create a Linux VM, install Docker and Compose, then follow Quick start. |
@@ -199,7 +244,7 @@ Keep the data volume persistent across restarts and redeploys. Without it, group
 ## 🔐 Operating advice
 
 - Keep `BOT_TOKEN` private, put it in environment variables, and revoke it through BotFather if exposed. Never commit `.env`.
-- The bot stores group IDs, user IDs, display names, warnings, settings, notes, filters, game balances and CAPTCHA state in SQLite. Make secure backups of `data/` and explain this processing to your group members.
+- The bot stores group IDs, group titles and membership status, user IDs, display names, opt-in subscriptions, warnings, settings, notes, filters, game balances and CAPTCHA state in SQLite. Make secure backups of `data/` and explain this processing to your group members.
 - Message text is inspected for enabled protection and filters, but ordinary chat history is not saved by this app. Notes, filters, rules and custom greetings are intentionally stored.
 - Give the bot only the Telegram admin rights it needs. Group admins should test CAPTCHA and moderation with consenting testers before enabling them broadly.
 - Anonymous-admin commands and channels-as-users are not supported. Permission-sensitive actions fail closed when Telegram cannot verify the invoking admin.
@@ -222,6 +267,10 @@ The tests use mocks and a temporary database. Live login, actual Telegram permis
 **Moderation says it cannot act.** Ensure both the invoking admin and the bot have the appropriate Telegram permission. The bot cannot moderate a group creator or another admin.
 
 **Someone is stuck in CAPTCHA.** Check the bot’s restrict-members permission and group defaults. A group admin can manually restore permissions; use a test group before enabling the feature.
+
+**Why is a group missing or marked unverified in the owner panel?** Telegram does not expose an exhaustive historical list. The bot learns groups from incoming messages and membership events; have someone send a message in the group, or add the bot again if it is not present. The panel is a best-effort registry.
+
+**Why did a broadcast reach fewer people than expected?** Only active groups that enabled owner ads or private users who subscribed are eligible. Telegram can reject a send, and opt-outs are rechecked before each message.
 
 **My group data vanished after redeploy.** Mount persistent storage at `DATA_DIR` and restore a secure backup of the SQLite database.
 

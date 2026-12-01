@@ -1,3 +1,234 @@
+"""Zoro Helper: single-file Telegram group manager and pirate games.
+
+Configuration is read from environment variables; no secrets are embedded here.
+"""
+
+# Optional local fallback configuration. Environment variables take precedence.
+# To run without a .env file, you may fill these in locally. Never commit real tokens.
+BOT_TOKEN_FALLBACK = ''
+OWNER_ID_FALLBACK = ''  # Your numeric Telegram ID, e.g. '123456789'.
+DATA_DIR_FALLBACK = './data'
+
+# ─── Persistent storage ───────────────────────────────────────────────
+"""Single-process SQLite storage; all data is isolated by Telegram group ID."""
+import sqlite3
+from pathlib import Path
+
+
+class Database:
+    def __init__(self, path):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db=sqlite3.connect(path)
+        self.db.row_factory=sqlite3.Row
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS settings(chat_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(chat_id,key));
+        CREATE TABLE IF NOT EXISTS warnings(chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id,user_id));
+        CREATE TABLE IF NOT EXISTS notes(chat_id INTEGER NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(chat_id,name));
+        CREATE TABLE IF NOT EXISTS filters(chat_id INTEGER NOT NULL, word TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(chat_id,word));
+        CREATE TABLE IF NOT EXISTS blocked(chat_id INTEGER NOT NULL, word TEXT NOT NULL, PRIMARY KEY(chat_id,word));
+        CREATE TABLE IF NOT EXISTS players(chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, coins INTEGER NOT NULL DEFAULT 0, bounty INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0, hunts INTEGER NOT NULL DEFAULT 0, last_daily REAL NOT NULL DEFAULT 0, last_hunt REAL NOT NULL DEFAULT 0, last_treasure REAL NOT NULL DEFAULT 0, last_duel REAL NOT NULL DEFAULT 0, last_xp REAL NOT NULL DEFAULT 0, PRIMARY KEY(chat_id,user_id));
+        CREATE TABLE IF NOT EXISTS inventory(chat_id INTEGER NOT NULL,user_id INTEGER NOT NULL,item TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,item));
+        CREATE TABLE IF NOT EXISTS captcha(chat_id INTEGER NOT NULL,user_id INTEGER NOT NULL,nonce TEXT NOT NULL,answer INTEGER NOT NULL,expires REAL NOT NULL,PRIMARY KEY(chat_id,user_id));
+        CREATE TABLE IF NOT EXISTS groups_registry(chat_id INTEGER PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, last_seen REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS private_users(user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, subscribed INTEGER NOT NULL DEFAULT 0);
+
+        ''')
+        self.db.commit()
+        # Preserve visibility of groups present in older databases; Telegram cannot enumerate all prior groups.
+        for table in ('settings','warnings','notes','filters','blocked','players','captcha'):
+            self.db.execute(f"INSERT OR IGNORE INTO groups_registry(chat_id,title,status,last_seen) SELECT DISTINCT chat_id,'Group ' || chat_id,'unknown',0 FROM {table}")
+        self.db.commit()
+
+    def get(self, chat, key, default=''):
+
+        r=self.db.execute('SELECT value FROM settings WHERE chat_id=? AND key=?',(chat,key)).fetchone()
+        return r[0] if r else default
+
+    def set(self, chat, key, value):
+        self.db.execute('INSERT OR REPLACE INTO settings VALUES (?,?,?)',(chat,key,str(value))); self.db.commit()
+
+    def toggle(self,chat,key):
+        val='0' if self.get(chat,key,'0')=='1' else '1'; self.set(chat,key,val); return val
+
+    def warnings(self,chat,user):
+        r=self.db.execute('SELECT count FROM warnings WHERE chat_id=? AND user_id=?',(chat,user)).fetchone(); return r[0] if r else 0
+
+    def warn(self,chat,user,delta):
+        n=max(0,self.warnings(chat,user)+delta)
+        self.db.execute('INSERT OR REPLACE INTO warnings VALUES (?,?,?)',(chat,user,n)); self.db.commit(); return n
+
+    def clear_warns(self,chat,user):
+        self.db.execute('DELETE FROM warnings WHERE chat_id=? AND user_id=?',(chat,user)); self.db.commit()
+
+    def save_text(self,kind,chat,name,text):
+        if kind not in ('notes','filters'): raise ValueError('invalid kind')
+        self.db.execute(f'INSERT OR REPLACE INTO {kind} VALUES (?,?,?)',(chat,name,text)); self.db.commit()
+
+    def texts(self,kind,chat):
+        if kind not in ('notes','filters'): raise ValueError('invalid kind')
+        col='name' if kind=='notes' else 'word'
+        return self.db.execute(f'SELECT {col},text FROM {kind} WHERE chat_id=? ORDER BY {col}',(chat,)).fetchall()
+
+    def delete_text(self,kind,chat,name):
+        if kind not in ('notes','filters'): raise ValueError('invalid kind')
+        col='name' if kind=='notes' else 'word'
+        self.db.execute(f'DELETE FROM {kind} WHERE chat_id=? AND {col}=?',(chat,name)); self.db.commit()
+
+    def add_block(self,chat,word):
+        self.db.execute('INSERT OR IGNORE INTO blocked VALUES (?,?)',(chat,word)); self.db.commit()
+
+    def remove_block(self,chat,word):
+        self.db.execute('DELETE FROM blocked WHERE chat_id=? AND word=?',(chat,word)); self.db.commit()
+
+    def blocks(self,chat):
+        return [r[0] for r in self.db.execute('SELECT word FROM blocked WHERE chat_id=? ORDER BY word',(chat,))]
+
+    def player(self,chat,user,name):
+        self.db.execute('INSERT INTO players(chat_id,user_id,name) VALUES (?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name',(chat,user,name[:100])); self.db.commit()
+        return self.db.execute('SELECT * FROM players WHERE chat_id=? AND user_id=?',(chat,user)).fetchone()
+
+    def award(self,chat,user,*,coins=0,bounty=0,xp=0,hunts=0):
+        self.db.execute('UPDATE players SET coins=MAX(0,coins+?),bounty=MAX(0,bounty+?),xp=MAX(0,xp+?),hunts=MAX(0,hunts+?) WHERE chat_id=? AND user_id=?',(coins,bounty,xp,hunts,chat,user)); self.db.commit()
+
+    def cooldown(self,chat,user,field,now,seconds):
+        if field not in ('last_daily','last_hunt','last_treasure','last_duel','last_xp'): raise ValueError('invalid cooldown')
+        row=self.db.execute(f'SELECT {field} FROM players WHERE chat_id=? AND user_id=?',(chat,user)).fetchone()
+        if not row: raise ValueError('player not found')
+        remaining=max(0,int(seconds-(now-row[0])+0.999))
+        if remaining: return remaining
+        self.db.execute(f'UPDATE players SET {field}=? WHERE chat_id=? AND user_id=?',(now,chat,user)); self.db.commit(); return 0
+
+    def leaderboard(self,chat,field,limit=10):
+        if field not in ('bounty','xp','coins'): raise ValueError('invalid leaderboard')
+        return self.db.execute(f'SELECT name,{field} FROM players WHERE chat_id=? ORDER BY {field} DESC,user_id ASC LIMIT ?',(chat,limit)).fetchall()
+
+    def buy(self,chat,user,item,price):
+        with self.db:
+            cur=self.db.execute('UPDATE players SET coins=coins-? WHERE chat_id=? AND user_id=? AND coins>=?',(price,chat,user,price))
+            if cur.rowcount!=1: return False
+            self.db.execute('INSERT INTO inventory VALUES (?,?,?,1) ON CONFLICT(chat_id,user_id,item) DO UPDATE SET quantity=quantity+1',(chat,user,item))
+        return True
+
+    def transfer(self,chat,sender,recipient,amount):
+        if amount<=0 or sender==recipient: raise ValueError('invalid transfer')
+        with self.db:
+            cur=self.db.execute('UPDATE players SET coins=coins-? WHERE chat_id=? AND user_id=? AND coins>=?',(amount,chat,sender,amount))
+            if cur.rowcount!=1: return False
+            recipient_row=self.db.execute('UPDATE players SET coins=coins+? WHERE chat_id=? AND user_id=?',(amount,chat,recipient))
+            if recipient_row.rowcount!=1: raise ValueError('recipient not found')
+        return True
+
+    def inventory(self,chat,user):
+        return self.db.execute('SELECT item,quantity FROM inventory WHERE chat_id=? AND user_id=? ORDER BY item',(chat,user)).fetchall()
+
+    def track_group(self,chat,title,status,now):
+        if status not in ('active','left','unknown'): raise ValueError('invalid group status')
+        self.db.execute('INSERT INTO groups_registry VALUES (?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,status=excluded.status,last_seen=excluded.last_seen',(chat,(title or f'Group {chat}')[:200],status,now)); self.db.commit()
+
+    def groups(self):
+        return self.db.execute('SELECT * FROM groups_registry ORDER BY lower(title),chat_id').fetchall()
+
+    def group(self,chat):
+        return self.db.execute('SELECT * FROM groups_registry WHERE chat_id=?',(chat,)).fetchone()
+
+    def private_user(self,uid,name):
+        self.db.execute('INSERT INTO private_users(user_id,name) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name',(uid,name[:100])); self.db.commit()
+
+    def subscription(self,uid):
+        row=self.db.execute('SELECT subscribed FROM private_users WHERE user_id=?',(uid,)).fetchone()
+        return bool(row and row[0])
+
+    def set_subscription(self,uid,enabled):
+        self.db.execute('UPDATE private_users SET subscribed=? WHERE user_id=?',(int(bool(enabled)),uid)); self.db.commit()
+
+    def subscribers(self):
+        return [r[0] for r in self.db.execute('SELECT user_id FROM private_users WHERE subscribed=1 ORDER BY user_id')]
+
+    def ad_groups(self):
+        return [r[0] for r in self.db.execute("SELECT g.chat_id FROM groups_registry g JOIN settings s ON s.chat_id=g.chat_id AND s.key='allow_ads' AND s.value='1' WHERE g.status='active' ORDER BY g.chat_id")]
+
+    def stats(self):
+        def count(sql): return self.db.execute(sql).fetchone()[0]
+        return {'known_groups':count('SELECT COUNT(*) FROM groups_registry'),
+                'active_groups':count("SELECT COUNT(*) FROM groups_registry WHERE status='active'"),
+                'unknown_groups':count("SELECT COUNT(*) FROM groups_registry WHERE status='unknown'"),
+                'left_groups':count("SELECT COUNT(*) FROM groups_registry WHERE status='left'"),
+                'ad_groups':len(self.ad_groups()),
+                'players':count('SELECT COUNT(DISTINCT user_id) FROM players'),
+                'private_users':count('SELECT COUNT(*) FROM private_users'),
+                'subscribers':count('SELECT COUNT(*) FROM private_users WHERE subscribed=1')}
+
+    def set_captcha(self,chat,user,nonce,answer,expires):
+        self.db.execute('INSERT OR REPLACE INTO captcha VALUES (?,?,?,?,?)',(chat,user,nonce,answer,expires)); self.db.commit()
+
+    def captcha(self,chat,user):
+        return self.db.execute('SELECT * FROM captcha WHERE chat_id=? AND user_id=?',(chat,user)).fetchone()
+
+    def expired_captchas(self,now):
+        return self.db.execute('SELECT * FROM captcha WHERE expires<=?',(now,)).fetchall()
+
+    def del_captcha(self,chat,user):
+        self.db.execute('DELETE FROM captcha WHERE chat_id=? AND user_id=?',(chat,user)); self.db.commit()
+
+
+# ─── Pirate game rules ───────────────────────────────────────────────
+"""Original lighthearted pirate-themed game rules; points have no real-world value."""
+import math
+import random
+import time
+
+SHOP={'sword':('⚔️ Training Sword',300),'strawhat':('👒 Straw Hat',500),'compass':('🧭 Grand Compass',750),'ship':('⛵ Mini Ship',1200)}
+ENEMIES=['a sneaky sea monster','a rival pirate crew','a mischievous marine','a cursed treasure chest','a rogue bounty hunter','a giant sea crab']
+QUESTIONS=[
+ ('Which direction does a compass usually point?', ['North','Down','Yesterday'],0),
+ ('What does a ship use to catch the wind?', ['Anchor','Sail','Treasure'],1),
+ ('What is a pirate crew sailing on?', ['A ship','A bicycle','A cloud'],0),
+ ('Which item helps a sailor navigate?', ['Compass','Teaspoon','Pillow'],0),
+ ('Where is treasure often hidden in pirate tales?', ['In a chest','Inside the moon','In a sandwich'],0),
+ ('Which sea creature has eight arms?', ['Octopus','Shark','Seagull'],0),
+]
+
+def level(xp): return 1+math.isqrt(max(0,xp)//50)
+
+def remaining(seconds):
+    if seconds>=3600: return f'{seconds//3600}h {(seconds%3600)//60}m'
+    if seconds>=60: return f'{seconds//60}m {seconds%60}s'
+    return f'{seconds}s'
+
+def hunt(db,chat,user,name,now=None,rng=random):
+    now=time.time() if now is None else now
+    db.player(chat,user,name)
+    wait=db.cooldown(chat,user,'last_hunt',now,600)
+    if wait: return f'⏳ Your crew is resting. Hunt again in {remaining(wait)}.'
+    enemy=rng.choice(ENEMIES)
+    if rng.random()<0.75:
+        coins=rng.randint(60,150); bounty=rng.randint(80,220); xp=rng.randint(15,35)
+        db.award(chat,user,coins=coins,bounty=bounty,xp=xp,hunts=1)
+        return f'⚔️ You defeated {enemy}!\n🪙 +{coins} Berries · 🎯 +{bounty} bounty · ⭐ +{xp} XP'
+    db.award(chat,user,xp=5,hunts=1)
+    return f'🌊 You escaped {enemy} and lived to sail again!\n⭐ +5 XP'
+
+def daily(db,chat,user,name,now=None):
+    now=time.time() if now is None else now; db.player(chat,user,name)
+    wait=db.cooldown(chat,user,'last_daily',now,86400)
+    if wait: return f'⏳ Daily treasure returns in {remaining(wait)}.'
+    db.award(chat,user,coins=300,xp=10)
+    return '🎁 Daily treasure claimed! +300 Berries · +10 XP'
+
+def treasure(db,chat,user,name,now=None,rng=random):
+    now=time.time() if now is None else now; db.player(chat,user,name)
+    wait=db.cooldown(chat,user,'last_treasure',now,7200)
+    if wait: return f'⏳ Search again in {remaining(wait)}.'
+    coins=rng.randint(30,200); db.award(chat,user,coins=coins,xp=5)
+    return f'🗝 You found a treasure chest! +{coins} Berries · +5 XP'
+
+
+from types import SimpleNamespace
+# Preserve a compact namespace for the game commands below.
+game = SimpleNamespace(SHOP=SHOP, QUESTIONS=QUESTIONS, level=level,
+                       remaining=remaining, hunt=hunt, daily=daily, treasure=treasure)
+
+# ─── Telegram interface ──────────────────────────────────────────────
 """Zoro Helper: an original pirate-themed Telegram group manager."""
 import asyncio
 import html
@@ -12,11 +243,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from telegram import ChatPermissions, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, Update
-from telegram.error import TelegramError
+from telegram.error import TelegramError, RetryAfter
 from telegram.ext import Application, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, filters
 
-from database import Database
-import game
 
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 logging.getLogger('httpx').setLevel(logging.WARNING)
@@ -51,8 +280,13 @@ def parse_duration(value):
 
 
 class Zoro:
-    def __init__(self,db):
+    def __init__(self,db,owner_id=None):
         self.db=db
+        self.owner_id=owner_id
+        self.owner_state=None
+        self.broadcast_task=None
+        self.broadcast_stop=asyncio.Event()
+        self.broadcast_status='Idle'
         self.flood=defaultdict(deque)
         self.admin_cache={}
         self.games={}
@@ -90,11 +324,169 @@ class Zoro:
             self.admin_cache={k:v for k,v in self.admin_cache.items() if v[1]>now}
         return answer
 
+    async def track_group_update(self,update,context):
+        chat=update.effective_chat
+        if chat and chat.type in ('group','supergroup'):
+            self.db.track_group(chat.id,chat.title,'active',time.time())
+
+    async def bot_membership(self,update,context):
+        change=update.my_chat_member
+        if not change or change.chat.type not in ('group','supergroup'): return
+        member=change.new_chat_member
+        active=member.status not in ('left','kicked') and (member.status!='restricted' or getattr(member,'is_member',True))
+        self.db.track_group(change.chat.id,change.chat.title,'active' if active else 'left',time.time())
+
+    def is_owner(self,update):
+        return bool(self.owner_id and update.effective_user and update.effective_user.id==self.owner_id and update.effective_chat and update.effective_chat.type=='private')
+
+    def owner_keyboard(self):
+        return buttons([[('📊 Bot statistics','owner:stats'),('👥 All known groups','owner:groups:0')],
+                        [('📢 Broadcast / ads','owner:broadcast')],
+                        [('⏹ Stop broadcast','owner:stop')]])
+
+    async def owner_home(self,update,context):
+        if not self.is_owner(update):
+            if update.effective_message: await update.effective_message.reply_text('Owner panel is available only to the configured bot owner in private chat.')
+            return
+        self.owner_state=None
+        await update.effective_message.reply_text('👑 ZORO OWNER PANEL\nManage bot statistics, groups, and permission-based announcements.\n\nBroadcast status: '+self.broadcast_status,reply_markup=self.owner_keyboard())
+
+    async def owner_group_list(self,message,page):
+        rows=self.db.groups(); page=max(0,page); chunk=rows[page*8:page*8+8]
+        keys=[]
+        for row in chunk:
+            icon={'active':'🟢','unknown':'❔','left':'🔴'}.get(row['status'],'❔')
+            keys.append([(f'{icon} {row["title"][:28]}',f'owner:group:{row["chat_id"]}:{page}')])
+        nav=[]
+        if page: nav.append(('⬅️ Previous',f'owner:groups:{page-1}'))
+        if (page+1)*8<len(rows): nav.append(('Next ➡️',f'owner:groups:{page+1}'))
+        if nav: keys.append(nav)
+        keys.append([('👑 Owner panel','owner:home')])
+        await message.reply_text(f'👥 KNOWN GROUPS: {len(rows)}\n🟢 active · ❔ unverified · 🔴 left\nTap a group for details.',reply_markup=buttons(keys))
+
+    async def owner_action(self,update,context):
+        q=update.callback_query; d=q.data or ''
+        if not self.is_owner(update): await q.answer('Bot owner only.',show_alert=True); return
+        await q.answer(); parts=d.split(':'); action=parts[1] if len(parts)>1 else ''
+        if action=='home':
+            self.owner_state=None
+            await q.message.reply_text('👑 ZORO OWNER PANEL\nBroadcast status: '+self.broadcast_status,reply_markup=self.owner_keyboard())
+        elif action=='stats':
+            st=self.db.stats()
+            text=(f'📊 BOT STATISTICS\n\nKnown groups: {st["known_groups"]}\nActive: {st["active_groups"]} · Unverified: {st["unknown_groups"]} · Left: {st["left_groups"]}\nGroups allowing owner ads: {st["ad_groups"]}\nDistinct observed group players: {st["players"]}\nPrivate users who started the bot: {st["private_users"]}\nAnnouncement subscribers: {st["subscribers"]}\n\nBroadcast: {self.broadcast_status}')
+            await q.message.reply_text(text,reply_markup=buttons([[('👥 Groups','owner:groups:0')],[('👑 Owner panel','owner:home')]]))
+        elif action=='groups':
+            try: page=int(parts[2])
+            except (ValueError,IndexError): page=0
+            await self.owner_group_list(q.message,page)
+        elif action=='group':
+            try: gid=int(parts[2]); page=int(parts[3])
+            except (ValueError,IndexError): await q.message.reply_text('Invalid group.'); return
+            group=self.db.group(gid)
+            if not group: await q.message.reply_text('Group not found.'); return
+            count='Unavailable'
+            try: count=str(await context.bot.get_chat_member_count(gid))
+            except TelegramError: pass
+            ads=self.db.get(gid,'allow_ads','0')=='1'
+            text=f'👥 {group["title"]}\nID: {gid}\nStatus: {group["status"]}\nCurrent member count: {count}\nOwner group ads: {"allowed" if ads else "off"}'
+            await q.message.reply_text(text,reply_markup=buttons([[('⬅️ Groups',f'owner:groups:{page}')],[('👑 Owner panel','owner:home')]]))
+        elif action=='broadcast':
+            await q.message.reply_text('📢 BROADCAST\nChoose a permitted audience. Group ads only go to active groups whose admins enabled owner ads. Private announcements only go to users who opted in.',reply_markup=buttons([[('👥 Approved groups','owner:compose:groups')],[('📩 Subscribed users','owner:compose:users')],[('⏹ Stop broadcast','owner:stop')],[('👑 Owner panel','owner:home')]]))
+        elif action=='compose':
+            if len(parts)!=3 or parts[2] not in ('groups','users'): await q.message.reply_text('Invalid audience.'); return
+            if self.broadcast_task and not self.broadcast_task.done(): await q.message.reply_text('A broadcast is already running. Stop it or wait.'); return
+            self.owner_state={'phase':'compose','audience':parts[2]}
+            await q.message.reply_text('Send the broadcast as plain text (1–4,000 characters). You will review it before sending.',reply_markup=buttons([[('✖️ Cancel','owner:cancel')]]))
+        elif action=='cancel':
+            self.owner_state=None
+            await q.message.reply_text('Draft cancelled.',reply_markup=self.owner_keyboard())
+        elif action=='confirm':
+            state=self.owner_state
+            if not state or state.get('phase')!='confirm': await q.message.reply_text('No draft to send.'); return
+            if self.broadcast_task and not self.broadcast_task.done(): await q.message.reply_text('A broadcast is already running.'); return
+            audience=state['audience']; text=state['text']; targets=self.db.ad_groups() if audience=='groups' else self.db.subscribers()
+            self.owner_state=None
+            if not targets: await q.message.reply_text('No eligible recipients. Groups must enable owner ads or private users must subscribe first.',reply_markup=self.owner_keyboard()); return
+            self.broadcast_stop=asyncio.Event(); self.broadcast_status=f'Running: 0/{len(targets)}'
+            self.broadcast_task=asyncio.create_task(self.run_broadcast(context.bot,audience,text,targets),name='zoro-owner-broadcast')
+            await q.message.reply_text(f'✅ Broadcast started for up to {len(targets)} eligible {audience}.',reply_markup=buttons([[('⏹ Stop broadcast','owner:stop')],[('👑 Owner panel','owner:home')]]))
+        elif action=='stop':
+            if self.broadcast_task and not self.broadcast_task.done():
+                self.broadcast_stop.set(); await q.message.reply_text('⏹ Stop requested. An in-flight message may still arrive.',reply_markup=self.owner_keyboard())
+            else: await q.message.reply_text('No broadcast is running.',reply_markup=self.owner_keyboard())
+        else: await q.message.reply_text('Unknown owner action.')
+
+    async def owner_text(self,update,context):
+        if not self.is_owner(update) or not self.owner_state or self.owner_state.get('phase')!='compose': return
+        text=(update.effective_message.text or '').strip()
+        if not 1<=len(text)<=4000:
+            await update.effective_message.reply_text('Please send 1–4,000 characters, or cancel.'); return
+        audience=self.owner_state['audience']; targets=self.db.ad_groups() if audience=='groups' else self.db.subscribers()
+        self.owner_state={'phase':'confirm','audience':audience,'text':text}
+        await update.effective_message.reply_text(f'📋 PREVIEW — {audience}\nEligible now: {len(targets)}\n\n{text}',reply_markup=buttons([[('✅ Confirm send','owner:confirm'),('✖️ Cancel','owner:cancel')]]))
+
+    async def wait_or_stop(self,seconds):
+        try: await asyncio.wait_for(self.broadcast_stop.wait(),timeout=max(0,seconds)); return True
+        except asyncio.TimeoutError: return False
+
+    def broadcast_eligible(self,audience,target):
+        if audience=='users': return self.db.subscription(target)
+        group=self.db.group(target)
+        return bool(group and group['status']=='active' and self.db.get(target,'allow_ads','0')=='1')
+
+    async def run_broadcast(self,bot,audience,text,targets):
+        success=failed=skipped=0
+        try:
+            for index,target in enumerate(targets,1):
+                if self.broadcast_stop.is_set(): break
+                while not self.broadcast_stop.is_set():
+                    # Recheck after every rate-limit wait in case consent changed.
+                    if not self.broadcast_eligible(audience,target):
+                        skipped+=1; break
+                    try:
+                        await bot.send_message(chat_id=target,text=text,disable_web_page_preview=True)
+                        success+=1; break
+                    except RetryAfter as exc:
+                        wait=exc.retry_after.total_seconds() if hasattr(exc.retry_after,'total_seconds') else float(exc.retry_after)
+                        self.broadcast_status=f'Rate-limited, waiting {int(wait)+1}s'
+                        if await self.wait_or_stop(wait+1): break
+                    except TelegramError:
+                        failed+=1; break
+                self.broadcast_status=f'Running: {index}/{len(targets)} · {success} sent · {failed} failed'
+                if self.broadcast_stop.is_set(): break
+                if index<len(targets) and await self.wait_or_stop(1.25): break
+            status='Stopped' if self.broadcast_stop.is_set() else 'Finished'
+            self.broadcast_status=f'{status}: {success} sent · {failed} failed · {skipped} skipped'
+            try: await bot.send_message(chat_id=self.owner_id,text='📢 '+self.broadcast_status)
+            except TelegramError: pass
+        except asyncio.CancelledError:
+            self.broadcast_status='Interrupted by shutdown'; raise
+        except Exception:
+            self.broadcast_status=f'Error: {success} sent · {failed} failed'
+            log.exception('Broadcast failed')
+            try: await bot.send_message(chat_id=self.owner_id,text='Broadcast stopped after an internal error. Check logs.')
+            except TelegramError: pass
+
+    async def stop_background(self,app):
+        if self.broadcast_task and not self.broadcast_task.done():
+            self.broadcast_stop.set()
+            try: await asyncio.wait_for(self.broadcast_task,timeout=5)
+            except (asyncio.TimeoutError,asyncio.CancelledError):
+                self.broadcast_task.cancel()
+                await asyncio.gather(self.broadcast_task,return_exceptions=True)
+
+
     async def start(self,update,context):
         username=context.bot.username
         rows=[]
         if username: rows.append([InlineKeyboardButton('➕ Add me to your crew',url=f'https://t.me/{username}?startgroup=true')])
         rows.append([InlineKeyboardButton('📚 Feature guide',callback_data='help:overview')])
+        if update.effective_chat.type=='private' and update.effective_user:
+            u=update.effective_user; self.db.private_user(u.id,u.full_name)
+            if u.id==self.owner_id: self.owner_state=None
+            subscribed=self.db.subscription(u.id)
+            rows.append([InlineKeyboardButton('🔕 Unsubscribe from announcements' if subscribed else '📩 Subscribe to announcements',callback_data='sub:off' if subscribed else 'sub:on')])
+            if u.id==self.owner_id: rows.append([InlineKeyboardButton('👑 Owner panel',callback_data='owner:home')])
         await update.effective_message.reply_text('⚔️ Ahoy! I’m Zoro Helper.\n\nI protect your crew, track bounties, and bring pirate games to the Grand Line. Add me to a group and use /help!',reply_markup=InlineKeyboardMarkup(rows))
 
     async def help(self,update,context):
@@ -110,7 +502,7 @@ class Zoro:
         }.get(section,'Use /help to choose a section.')
 
     def settings_keyboard(self,chat):
-        keys=[('🔗 Links','lock_links'),('🖼 Media','lock_media'),('↪️ Forwards','lock_forwards'),('🌊 Anti-flood','antiflood'),('🧩 CAPTCHA','captcha'),('👋 Welcome','welcome_on')]
+        keys=[('🔗 Links','lock_links'),('🖼 Media','lock_media'),('↪️ Forwards','lock_forwards'),('🌊 Anti-flood','antiflood'),('🧩 CAPTCHA','captcha'),('👋 Welcome','welcome_on'),('📣 Owner group ads','allow_ads')]
         rows=[]
         for label,key in keys:
             default='1' if key=='welcome_on' else '0'
@@ -120,7 +512,7 @@ class Zoro:
 
     async def settings(self,update,context):
         if not await self.require(update,context): return
-        await update.effective_message.reply_text('⚙️ CREW SETTINGS\nOnly group admins can change these buttons. Anti-flood deletes messages beyond 5 in 10 seconds; CAPTCHA applies to new members.',reply_markup=self.settings_keyboard(update.effective_chat.id))
+        await update.effective_message.reply_text('⚙️ CREW SETTINGS\nOnly group admins can change these buttons. Anti-flood deletes messages beyond 5 in 10 seconds; CAPTCHA applies to new members. Owner group ads are opt-in and disabled by default.',reply_markup=self.settings_keyboard(update.effective_chat.id))
 
     async def save_setting(self,update,context):
         if not await self.require(update,context): return
@@ -408,13 +800,22 @@ class Zoro:
 
     async def callbacks(self,update,context):
         q=update.callback_query; data=q.data or ''; chat=update.effective_chat; user=q.from_user
+        if data.startswith('owner:'):
+            await self.owner_action(update,context); return
+        if data in ('sub:on','sub:off'):
+            if not chat or chat.type!='private': await q.answer('Use this button in private chat.',show_alert=True); return
+            self.db.private_user(user.id,user.full_name)
+            self.db.set_subscription(user.id,data=='sub:on')
+            await q.answer('Subscription updated.')
+            await q.message.reply_text('✅ Announcements '+('enabled.' if data=='sub:on' else 'disabled.'))
+            return
         if data.startswith('help:'):
             await q.answer(); await q.message.reply_text(self.guide(data.split(':',1)[1])); return
         if data.startswith('set:'):
             if not chat or chat.type not in ('group','supergroup') or not await self.admin(context.bot,chat.id,user.id):
                 await q.answer('Group admins only.',show_alert=True); return
             key=data.split(':',1)[1]
-            if key not in ('lock_links','lock_media','lock_forwards','antiflood','captcha','welcome_on'):
+            if key not in ('lock_links','lock_media','lock_forwards','antiflood','captcha','welcome_on','allow_ads'):
                 await q.answer('Invalid setting.'); return
             if key=='welcome_on' and not self.db.get(chat.id,key): self.db.set(chat.id,key,'1')
             self.db.toggle(chat.id,key); await q.answer('Setting updated.')
@@ -497,12 +898,18 @@ class Zoro:
 
 
 def main():
-    token=os.environ.get('BOT_TOKEN','').strip()
+    token=os.environ.get('BOT_TOKEN',BOT_TOKEN_FALLBACK).strip()
     if not token: raise SystemExit('Set BOT_TOKEN in the environment.')
-    os.umask(0o077); data=Path(os.environ.get('DATA_DIR','/data')); data.mkdir(parents=True,exist_ok=True)
-    bot=Zoro(Database(data/'zoro.sqlite3'))
-    app=Application.builder().token(token).concurrent_updates(False).build()
+    os.umask(0o077); data=Path(os.environ.get('DATA_DIR',DATA_DIR_FALLBACK)); data.mkdir(parents=True,exist_ok=True)
+    owner_raw=str(os.environ.get('OWNER_ID',OWNER_ID_FALLBACK)).strip()
+    if owner_raw and (not owner_raw.isdigit() or int(owner_raw)<=0): raise SystemExit('OWNER_ID must be a positive numeric Telegram user ID.')
+    owner_id=int(owner_raw) if owner_raw else None
+    if not owner_id: log.warning('OWNER_ID is not configured; the owner panel is disabled.')
+    bot=Zoro(Database(data/'zoro.sqlite3'),owner_id)
+    app=Application.builder().token(token).concurrent_updates(False).post_stop(bot.stop_background).build()
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS,bot.track_group_update),group=-1)
     app.add_handler(CommandHandler('start',bot.start))
+    app.add_handler(CommandHandler('owner',bot.owner_home))
     app.add_handler(CommandHandler('help',bot.help))
     app.add_handler(CommandHandler('settings',bot.settings))
     app.add_handler(CommandHandler(['setrules','setwelcome','warnlimit'],bot.save_setting))
@@ -514,6 +921,8 @@ def main():
     app.add_handler(CommandHandler(['profile','balance','bounty','top','daily','hunt','treasure','inventory','shop','rps','quiz','duel','roll','flip','fortune','give'],bot.pirate))
     app.add_handler(CallbackQueryHandler(bot.callbacks))
     app.add_handler(ChatMemberHandler(bot.member_changed,ChatMemberHandler.CHAT_MEMBER))
+    app.add_handler(ChatMemberHandler(bot.bot_membership,ChatMemberHandler.MY_CHAT_MEMBER))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND,bot.owner_text))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS,bot.joins),group=0)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND,bot.observe),group=1)
     app.job_queue.run_repeating(bot.captcha_expire,interval=20,first=10)

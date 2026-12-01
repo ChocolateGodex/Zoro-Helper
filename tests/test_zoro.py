@@ -6,9 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from telegram.error import BadRequest
-from database import Database
-from main import Zoro, parse_duration, target_from
-import game
+from main import Database, Zoro, parse_duration, target_from, game
 
 
 class ZoroTests(unittest.IsolatedAsyncioTestCase):
@@ -29,7 +27,7 @@ class ZoroTests(unittest.IsolatedAsyncioTestCase):
         t=2_000_000
         self.assertIn('+300',game.daily(self.db,1,10,'Zoro',now=t))
         self.assertIn('returns in',game.daily(self.db,1,10,'Zoro',now=t+1))
-        with patch('game.random.random',return_value=0.1):
+        with patch('main.random.random',return_value=0.1):
             self.assertIn('defeated',game.hunt(self.db,1,10,'Zoro',now=t))
         self.assertIn('resting',game.hunt(self.db,1,10,'Zoro',now=t+1))
         self.assertEqual(self.db.player(1,10,'Zoro')['hunts'],1)

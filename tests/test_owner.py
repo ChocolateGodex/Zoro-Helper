@@ -102,7 +102,7 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_membership_tracking_and_private_subscription(self):
         c=SimpleNamespace(id=-500,title='Crew',type='supergroup')
-        update=SimpleNamespace(effective_chat=c)
+        update=SimpleNamespace(effective_chat=c,effective_message=None,effective_user=None)
         await self.z.track_group_update(update,SimpleNamespace())
         self.assertEqual(self.db.group(-500)['status'],'active')
         change=SimpleNamespace(chat=c,new_chat_member=SimpleNamespace(status='left'))

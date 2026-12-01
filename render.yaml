@@ -3,14 +3,7 @@ services:
     name: zoro-helper
     runtime: docker
     plan: starter
-    envVars:
-      - key: BOT_TOKEN
-        sync: false
-      - key: OWNER_ID
-        sync: false
-      - key: DATA_DIR
-        value: /data
     disk:
       name: zoro-data
-      mountPath: /data
+      mountPath: /app/data
       sizeGB: 1

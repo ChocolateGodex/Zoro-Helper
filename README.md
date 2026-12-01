@@ -2,252 +2,230 @@
 <img src="assets/banner.svg" width="950" alt="Zoro Helper banner with three original sword silhouettes">
 
 # ⚔️ ZORO HELPER
+### Protect the crew. Chase the bounty. Rule the Grand Line.
 
-### Protect the crew. Chase the bounty. Sail your own Grand Line.
+**Group moderation + federations + Hunt Down + pirate games**
 
-A multi-group Telegram moderator with pirate-themed games, an imaginary bounty economy, and an inline settings panel.
-
-[Set sail](#-quick-start) · [Admin tools](#-moderation--protection) · [Games](#-the-pirate-economy) · [Commands](#-command-map) · [Deployment](#-deploy-anywhere) · [Troubleshooting](#-troubleshooting)
+[Start here](#-quick-start--no-env-needed) · [Moderation](#-moderation-and-protection) · [Federations](#-federations) · [Hunt Down](#-hunt-down) · [Owner panel](#-owner-panel) · [Deploy](#-deployment)
 
 </div>
 
 ---
 
-## 🏴‍☠️ Meet your new crewmate
+## 🏴‍☠️ Welcome aboard
 
-Zoro Helper combines **group management** with a playful **One Piece–inspired pirate theme**. It can serve multiple Telegram groups, with separate settings, warnings, inventories and leaderboards for each crew.
+Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of tools offered by Rose and GroupHelp, with a One Piece–inspired pirate theme. It adds a fictional **Berries** economy and group games.
 
-**This is an original, unofficial fan project inspired by group-management bots such as Rose and GroupHelp.** It is not affiliated with those services or the owners of One Piece, and it does not reproduce all their features. It is a working foundation rather than a claim of full feature parity.
+**No environment variables or `.env` file are required.** All application Python code is in `main.py`. A one-time setup wizard saves your BotFather token and owner ID in a private local file; you can also enter them in the settings section at the top of `main.py` on your own machine.
 
-### 👑 For the bot owner
+> This is an unofficial fan project, not affiliated with One Piece, Rose or GroupHelp. It implements the features listed below; it is **not** a complete feature-for-feature replacement for either service.
 
-- A private `/owner` panel restricted to your configured Telegram user ID.
-- View bot statistics and a paginated list of known groups, with group details and Telegram member counts when available.
-- Preview, confirm and stop plain-text broadcasts. Group ads go only to groups whose admins enable them; private announcements go only to users who subscribe.
+## ✨ What's in the chest?
 
-### 🛡 For your moderators
+### 🛡️ Keep the crew safe
 
-- Ban, unban, kick, temporary mute and unmute with Telegram administrator permission checks.
-- Configurable warnings: ban at the warning limit (default **3**); reduce warnings when appropriate.
-- Delete messages, purge up to 100 message IDs, pin messages, and report messages to group admins.
-- Toggle **link**, **media** and **forward** locks from an inline panel.
-- Optional anti-flood: delete messages above **5 messages in 10 seconds** per non-admin user.
-- Optional math CAPTCHA for new members, plus customizable welcomes and rules.
-- Group-specific notes, keyword auto-replies and blocked-word lists.
+- Bans, temporary bans, kicks, mutes, temporary mutes, unbans, warnings and warning limits.
+- Delete, purge, pin, reports, blocked words, notes, keyword filters and group rules.
+- `/lock all` plus category locks for links, media, forwards, text, stickers, photos, videos, voice, documents and bots.
+- Configurable anti-flood, optional anti-raid, and optional new-member math CAPTCHA.
+- Custom welcomes and goodbyes, with `{user}` and `{chat}` placeholders.
+- **Federations** that let consenting groups share federation bans.
+- Inline group settings and a private owner panel for statistics, known groups and opt-in announcements.
 
-### 🎮 For your crew
+### 🎮 Hunt Down & more
 
-- **Bounty and profile:** collect fictional bounty points, XP and Berries.
-- **Hunt:** fight randomly generated fictional opponents; no other player is targeted.
-- **Daily treasure** and **treasure search** for rewards.
-- **Friendly duels**: challenge another member, who must accept.
-- **Rock-paper-scissors**, pirate quizzes, dice rolls, coin flips and fortunes.
-- A collectible shop, inventory, Berries gifting and bounty/coins/XP leaderboards.
+- Earn imaginary **Berries**, bounty and XP; view ranks and leaderboards.
+- Daily claims, hunts against fictional enemies, treasure, shop, inventory and gifts.
+- Opt-in player-versus-player `/attack` and `/steal`, plus `/protectme` shields.
+- Friendly `/fight` duels that the challenged player must accept.
+- Dice rolls, coin flips, free `/777` slots, rock-paper-scissors and quizzes.
 
-Berries, items, XP and bounty are **fictional game points**, local to each group, with no payment system or real-world value.
+Berries and all prizes are **fictional points only**: no real-money purchases, payouts or payment integration.
 
-## 🚀 Quick start
+## 🚀 Quick start — no env needed
 
-### 1. Create your bot
+### 1. Create a Telegram bot
 
-1. Open [@BotFather](https://t.me/BotFather), use `/newbot`, and choose the display name **Zoro Helper** and an available username ending in `bot`.
-2. Save the bot token somewhere private. The exact Telegram username depends on availability.
-3. Use `/setprivacy` in BotFather and disable group privacy if you want the bot to process ordinary group messages. If it was already in a group, remove and re-add it after changing privacy settings. Group-admin bots may also receive normal group messages; check Telegram’s current behavior for your group.
-4. Add the bot to a test **supergroup**, and promote it with the rights needed for your chosen tools: delete messages, restrict members, and pin messages. Do not grant unrelated rights.
+1. Open [@BotFather](https://t.me/BotFather), send `/newbot`, and choose **Zoro Helper** and an available username ending in `bot`.
+2. Find your numeric Telegram user ID; this is the person who can use the private `/owner` panel.
+3. In BotFather, use `/setprivacy` and disable group privacy if you want ordinary group messages to be processed. If already added, remove and re-add the bot after changing this setting. Telegram admin bots may also receive group messages.
+4. Add it to a test **supergroup** and give it the permissions needed for the tools you use: delete messages, restrict members and pin messages.
 
-### 2. Launch with Docker Compose
-
-On a Linux machine with Docker and Compose installed:
+### 2. Start with Docker Compose
 
 ```bash
 git clone https://github.com/ChocolateGodex/Zoro-Helper.git
 cd Zoro-Helper
-cp .env.example .env
-nano .env
-```
-
-Add your BotFather token and your numeric Telegram user ID:
-
-```dotenv
-BOT_TOKEN=your_botfather_token
-OWNER_ID=123456789
-DATA_DIR=/data
-```
-
-Start it:
-
-```bash
 mkdir -p data
 chmod 700 data
-chmod 600 .env
-docker compose up -d --build
+docker compose build
+docker compose run --rm zoro-helper python main.py --setup
+docker compose up -d
 docker compose logs -f zoro-helper
 ```
 
-Then open a private chat with your bot and send `/start`; the configured owner can also use `/owner`. In your group, use `/help` and `/settings`. Test moderation carefully in a private test group before enabling it for a real community.
+The setup wizard privately asks for your **BotFather token** and **numeric owner ID**. It writes `data/config.json` with restrictive file permissions. Do not commit or share that file. The same `data/` folder also stores your SQLite database.
 
-### Optional: run the single Python file directly
+Open your bot in Telegram and press `/start`. Open `/owner` privately as the configured owner. In a group, use `/help` and `/settings`.
 
-All application code, settings defaults and database logic live in `main.py`. For a non-Docker local installation, install Python 3.10+ and the one dependency, then run:
+### 3. Run directly with Python instead
 
 ```bash
 python -m pip install 'python-telegram-bot[job-queue]==21.11.1'
-export BOT_TOKEN='your_botfather_token'
-export OWNER_ID='123456789'
+python main.py --setup
 python main.py
 ```
 
-Without `DATA_DIR`, direct execution stores SQLite in `./data`; Docker sets `/data`. Alternatively, fill in `BOT_TOKEN_FALLBACK` and `OWNER_ID_FALLBACK` at the top of `main.py` locally. Environment variables take precedence. Environment variables are recommended because a token typed into source code can accidentally be committed or shared. **Never commit a real token.**
+Python 3.10+ is required. The first normal interactive run also offers setup if no configuration exists. An unattended process cannot answer the wizard: run `--setup` first or provision a private configuration file.
 
-`requirements.txt`, Docker/Compose files, deployment manifests, tests and documentation remain as optional support files; the running application imports no local Python modules.
+**Alternative:** locally edit `BOT_TOKEN` and `OWNER_ID` at the top of `main.py`, then run it. `DATA_DIR` defaults to `./data`. Never publish or commit a file containing your real token; the wizard is safer for a public repository. `CONFIG_FILE` can be set to a securely mounted JSON file when a hosting provider supplies secret files.
 
-### Upgrade an existing installation
+### Upgrading an existing installation
 
-Keep your existing `data/` directory and add your numeric `OWNER_ID` to `.env`, then run:
+The new version does not read the old environment variables. Keep the existing `data/` directory, then run:
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose build
+docker compose run --rm zoro-helper python main.py --setup
+docker compose up -d
 ```
 
-Your existing SQLite data remains in place. Older known group IDs are imported from the existing database as **unverified**; new group events and messages mark groups active. Telegram does not provide a way for a bot to list every group it has previously joined, so groups with no stored history may appear only after the bot receives a new event or message there.
+The Docker mount still uses the same host `./data` folder, now mounted at `/app/data`. Existing SQLite settings, warnings, profiles and Berries are preserved, and new game columns are added automatically. Back up your data before upgrading. Keep only one instance running for the bot token.
 
-### 3. Configure your crew
+## 🛡️ Moderation and protection
 
-```text
-/settings                         → turn protections and welcome on/off
-/setrules Respect everyone        → set group rules
-/setwelcome Ahoy {user}!          → set a greeting; {chat} is also available
-/warnlimit 3                      → choose a warning threshold from 1 to 10
-```
+Use `/settings` in a group for inline toggles. Only group admins can change settings. For restrictions and deletions, both the invoking admin and the bot need the appropriate Telegram rights. Reply to a user's message or provide a numeric ID. Admins and the bot cannot be targeted.
 
-The inline settings panel is for group admins. Targeted moderation is done with commands, generally by replying to a member’s message. Telegram requires the invoking admin **and** the bot to have appropriate permissions.
-
-## 🛡 Moderation & protection
-
-### Admin actions
-
-| Command | Use |
+| Command | What it does |
 |:--|:--|
-| `/ban` | Reply to a user to ban them; add an optional reason. |
-| `/unban ID` | Unban a numeric Telegram user ID so they may rejoin. |
-| `/kick` | Reply to remove a member without a permanent ban. |
-| `/mute 10m` | Reply to temporarily mute; units are `m`, `h` or `d`. Default: 30 minutes. |
-| `/unmute` | Reply to restore the group’s default permissions. |
-| `/warn reason` | Reply to warn. At the limit, the bot attempts a ban and resets warnings only if the ban succeeds. |
-| `/unwarn` · `/warns` | Reply to remove one warning or check the count. |
-| `/warnlimit 3` | Set the warning limit from 1 to 10. |
-| `/del` | Reply to delete one message. |
-| `/purge` | Reply to the first message to delete; deletes up to 100 message IDs before the command. |
-| `/pin` | Reply to pin a message without a notification. |
-| `/report` | Any member may reply to flag a message for up to 10 human admins. |
-| `/id` | Show your own user ID, or reply to show another user’s ID. |
+| `/ban` · `/unban ID` · `/kick` | Ban, unban or remove a user. |
+| `/tban 2h` | Reply to temporarily ban for `m`, `h` or `d`. |
+| `/mute 10m` · `/tmute 10m` · `/unmute` | Temporarily mute or restore group default permissions. `/mute` defaults to 30 minutes. |
+| `/warn reason` · `/unwarn` · `/warns` · `/clearwarns` | Manage per-group warnings. |
+| `/warnlimit 3` | Set the warning threshold from 1 to 10. At the limit the bot attempts a ban; warnings are cleared only on success. |
+| `/del` · `/purge` · `/pin` | Reply to delete, purge up to 100 message IDs, or pin. |
+| `/report` · `/id` | Reply to report to admins; show a user ID. |
+| `/lock TYPE` · `/unlock TYPE` · `/locks` | Set or inspect locks listed below. |
+| `/setflood 5 10` | Set the anti-flood message count and time window. |
+| `/setrules text` · `/rules` | Save and show group rules. |
+| `/setwelcome text` · `/welcome on` | Configure a greeting. Use `/welcome off` to disable. |
+| `/setgoodbye text` · `/goodbye on` | Configure departures. Use `/goodbye off` to disable. |
 
-For restrictions, a numeric user ID can be supplied instead of a reply, e.g. `/ban 123456789 reason` or `/mute 123456789 2h`. Username lookup is not supported. Admins and the bot itself cannot be targeted. Telegram limits which messages can be deleted and which members can be restricted; failed actions are reported.
+Example with an ID: `/tban 123456789 2h`. Usernames are not resolved to IDs by these commands.
 
-### Inline `/settings`
+### Locks and anti-spam
 
-| Setting | Default | Behavior |
-|:--|:--|:--|
-| Links | Off | Delete detected URLs and text links from non-admins. |
-| Media | Off | Delete common photos, videos, files, voice, stickers and similar media from non-admins. |
-| Forwards | Off | Delete forwarded messages from non-admins. |
-| Anti-flood | Off | Delete messages after 5 in 10 seconds from one non-admin user. |
-| CAPTCHA | Off | Temporarily restrict new human members and ask a small math question. |
-| Welcome | On | Send a customizable greeting to newly joined human members. |
-| Owner group ads | Off | Allow the bot owner to broadcast ads/announcements to this group. |
-
-Locks, filters and activity XP need the bot to receive ordinary group messages. Admin messages are exempt from automatic locks and flood rules. The role cache lasts up to 30 seconds and is also invalidated when Telegram sends a member-status update. Anti-flood counters are in memory and reset on restart. Link detection is basic, not a guarantee against every possible spam technique.
-
-**CAPTCHA:** a new member has two minutes to answer; only that member can press their button. On success the bot restores the group’s default permissions. On timeout it attempts a temporary ban followed by unban, removing the member while allowing them to rejoin. This requires the bot’s restrict-members permission and Telegram’s cooperation. Administrators should review any stuck restrictions if permissions or network access change. A manual `/mute` cancels the pending CAPTCHA for that user. Pending challenges are stored on disk and their timeout checker resumes after restart; the bot does not recreate old challenge messages.
-
-### Notes, filters & blocklist
+Available lock types: `all`, `links`, `media`, `forwards`, `text`, `stickers`, `photos`, `videos`, `voice`, `documents`, `bots`.
 
 ```text
-/save map Welcome to the Grand Line!     save a note
-/get map                                read it
-/notes                                  list note names
-/clear map                              remove a note
-
-/filter ahoy Welcome aboard!            auto-reply to a matching word
-/filters                                list filters
-/stopfilter ahoy                        remove a filter
-
-/block spamword                         delete messages containing a blocked word
-/unblock spamword                       remove the word
-/blocklist                              list blocked words
+/lock all       # delete non-admin messages and stop their bot commands
+/unlock all     # turn that lock off
+/lock links
+/locks
 ```
 
-Creating or removing these items is restricted to group admins. Names and triggers are single words using letters, digits, `_` or `-`. Matching is case-insensitive substring matching, so short terms may match inside other words. Only the first matching filter replies. Settings are separate for each group.
+`/lock all` does not change Telegram's group-wide permission settings; it relies on the bot receiving and deleting messages. Admins and messages sent anonymously as the group are exempt. Other text/category locks inspect normal non-command messages. The bot lock removes newly added non-admin bots when it has permission. These mechanisms are best-effort, not a guarantee against every spam technique.
 
-## 👑 Bot owner panel & broadcasts
+| Inline setting | Default | Behavior |
+|:--|:--|:--|
+| Lock all / Links / Media / Forwards | Off | Delete matching non-admin messages. |
+| Anti-flood | Off | Default: delete messages after 5 in 10 seconds; `/setflood` changes the threshold. |
+| Anti-raid | Off | After more than 10 human joins in 30 seconds, temporarily remove additional non-admin new members. |
+| CAPTCHA | Off | Restrict new members and ask a math question; two-minute limit. |
+| Welcome / Goodbye | On / Off | Customizable group greetings. |
+| Owner group ads | Off | Permit opt-in announcements from the bot owner. |
 
-Set `OWNER_ID` to **your numeric Telegram user ID**, restart the bot, and open `/owner` in a private chat. The panel is separate from group-admin settings: only that configured owner can access owner buttons, compose broadcasts or view the global group list.
+Anti-flood and anti-raid counters are in memory and reset on restart. Anti-raid can affect legitimate newcomers during a busy period, so test it before enabling. CAPTCHA requires restrict-members permission: on success the group defaults are restored; on timeout the bot tries to remove the member and allow rejoining. A manual `/mute` cancels their pending CAPTCHA. Admins should review any stuck restrictions after permission or network failures.
 
-- **Bot statistics:** known/active/unverified/left groups, groups allowing ads, distinct observed group players, private users who started the bot, and announcement subscribers. These are stored/observed counts, not a census of all Telegram users.
-- **All known groups:** paginated group names, IDs, membership status and ad opt-in. Tap a group to request its current member count from Telegram; it may be unavailable if the bot lacks access.
-- **Group ads:** a group admin must enable **Owner group ads** in that group’s `/settings`. It is **off by default**. Only groups currently recorded as active and opted in are eligible. Group admins can turn it off at any time.
-- **Private announcements:** users open `/start` in a private chat and choose **Subscribe to announcements**. They can unsubscribe using `/start` again. Merely starting the bot does not subscribe them.
+### Notes, filters and blocked words
 
-To broadcast: **/owner → Broadcast / ads → choose audience → send text → review → Confirm send**. Use **Stop broadcast** to stop further sends. The bot rechecks each recipient’s opt-in before sending, spaces sends by at least 1.25 seconds, and respects Telegram `RetryAfter` delays. Failed sends are counted; confirmation by Telegram is not proof the message was read. Only plain text is supported. The queue and draft are in memory: they are not resumed after a restart, and an in-flight message might still arrive after Stop. Only one broadcast runs at a time.
+```text
+/save map Welcome aboard!     /get map       /notes       /clear map
+/filter ahoy Welcome aboard!  /filters       /stopfilter ahoy
+/block spamword               /blocklist     /unblock spamword
+```
 
-## 💰 The pirate economy
+Only group admins can create or remove entries. Names and triggers are single words with letters, digits, `_` or `-`. Matching is case-insensitive substring matching; short triggers can match inside other words. The first matching filter responds. Group settings are isolated from other groups.
+
+## 🌐 Federations
+
+A federation lets **consenting group admins** share a ban list across groups. Each group joins explicitly; the federation owner or authorized federation admins can issue shared bans, but they must also be a Telegram admin with restrict-members permission in the group where they run the command.
+
+```text
+/newfed Grand Fleet            # create a federation and link this group
+/finfo                         # get ID and details
+/joinfed FEDERATION_ID         # group admin opts this group in
+/leavefed                      # leave; existing Telegram bans remain
+/fedadmin USER_ID              # federation owner adds a moderator
+/unfedadmin USER_ID            # federation owner removes a moderator
+/fban reason                   # reply to target, or /fban USER_ID reason
+/funban USER_ID                # /unfban is also supported
+/fbanlist                      # group admin views up to 50 recent entries
+```
+
+A federation supports up to **100 linked groups**. `/fban` saves the federation ban and attempts to ban the target in each linked group where Telegram allows the bot to act. Group admins, the bot, federation moderators and already-banned accounts are not targeted; failures are counted. New joins are checked against the federation ban list. Joining a federation does **not** automatically scan all existing members.
+
+`/funban` removes the shared-list entry and attempts to undo only bans recorded by this bot for still-linked groups. A later, independent local ban cannot always be distinguished from an earlier federation ban, so review local bans after an unban. Leaving a federation does not remove bans already applied in Telegram. Telegram permissions, network errors and rate limits can prevent individual actions; retry or review them manually.
+
+## 🎮 Hunt Down
+
+Everything in this game is fictional and confined to each Telegram group. Berries and bounty cannot be exchanged for real money. **Attacks and theft require both players to opt in**; the bot never targets a player who hasn't joined.
 
 | Command | Adventure |
 |:--|:--|
-| `/profile` · `/balance` · `/bounty` | Your local Berries, bounty, XP, level and hunt count. |
-| `/daily` | Collect 300 Berries and 10 XP once every 24 hours. |
-| `/hunt` | Face a fictional enemy for a chance at Berries, bounty and XP; 10-minute cooldown. |
-| `/treasure` | Search for a random chest; two-hour cooldown. |
-| `/top` | Top bounties; also `/top coins` or `/top xp`. |
-| `/shop` | Buy cosmetic collectibles with inline buttons. |
-| `/inventory` | View your collectibles. |
-| `/give 100` | Reply to another human player to send them 100 Berries. |
-| `/duel` | Reply to another player; they accept or decline with buttons. Both have a 10-minute duel cooldown. |
-| `/rps` | Play rock-paper-scissors against the bot with buttons. |
-| `/quiz` | Answer an original pirate-themed quiz with buttons. |
-| `/roll` · `/flip` · `/fortune` | Roll a die, flip a coin, or get a pirate fortune. |
+| `/joingame` · `/leavegame` | Opt in or out of Hunt Down PvP at any time. |
+| `/daily` | Claim 300 Berries and 10 XP once every 24 hours. |
+| `/hunt` · `/treasure` | Hunt fictional NPCs or search for a treasure chest. |
+| `/attack` | Reply to another opted-in player. Success can transfer up to 100 of their fictional Berries; 10-minute cooldown. |
+| `/steal` | Reply to another opted-in player. Success can transfer up to 50 fictional Berries; 15-minute cooldown. |
+| `/protectme` | One-hour shield against attacks and theft; six-hour recharge. |
+| `/fight` · `/duel` | Reply to challenge another player; they must accept using the button. |
+| `/rank` · `/xp` · `/level` | Your bounty rank, XP and level. |
+| `/profile` · `/balance` · `/bounty` | Your group-local profile. |
+| `/top` · `/top coins` · `/top xp` | Group leaderboards. |
+| `/shop` · `/inventory` · `/give 100` | Buy collectibles, inspect them, or reply to gift Berries. |
+| `/dice` · `/roll` · `/flip` | Roll a die or flip a coin. |
+| `/777` | Free slot spin once per minute: matching symbols can win Berries. |
+| `/rps` · `/quiz` · `/fortune` | Play button games or read a fortune. |
 
-Ordinary group messages can earn 2 XP, at most once every 30 seconds per user per group. Levels are derived from XP. Shop items are collectibles, not power-ups. Game buttons belong to the player who started them; duels belong to the challenged player. Game button sessions expire after five minutes and do not survive a restart.
+Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Button games expire after five minutes and do not survive a restart.
 
-## 📚 Command map
+## 👑 Owner panel
 
-```text
-/start  /owner  /help  /settings  /id  /rules
-/setrules  /setwelcome  /warnlimit
-/ban  /unban  /kick  /mute  /unmute  /warn  /unwarn  /warns
-/del  /purge  /pin  /report
-/save  /get  /notes  /clear  /filter  /filters  /stopfilter
-/block  /unblock  /blocklist
-/profile  /balance  /bounty  /top  /daily  /hunt  /treasure
-/shop  /inventory  /give  /duel  /rps  /quiz  /roll  /flip  /fortune
+After setup, open a private chat as the configured owner and send `/owner`:
+
+- **Statistics**: groups known to the bot, active/unverified/left counts, group ad opt-ins, observed group players, private users and subscribers.
+- **Known groups**: browse groups and request current member counts where Telegram permits it. Telegram does not let a bot enumerate every historical group; groups are discovered from stored data and incoming events/messages.
+- **Broadcast / ads**: compose, preview, confirm and stop a plain-text message. Group ads go only to active groups whose admins enabled **Owner group ads** in `/settings`; private announcements go only to users who subscribe through `/start`.
+
+The bot rechecks opt-in before sending, spaces sends, and respects Telegram rate-limit waits. A broadcast runs only while this process is running and is not resumed after restart. An in-flight message may still arrive after Stop. Telegram accepting a message does not prove it was read.
+
+## 🌍 Deployment
+
+The bot runs as a single background worker using Telegram long polling. It needs outbound network access and persistent storage, but no inbound web port.
+
+| Platform | Route |
+|:--|:--|
+| Linux VPS / Docker | Follow Quick start. This also works on AWS EC2, Google Compute Engine, Azure VMs, DigitalOcean and Oracle Cloud Linux instances. |
+| Render | Use the Docker worker and persistent disk in `render.yaml`. Provision a private JSON secret file with `bot_token` and `owner_id`, set the **non-secret path** `CONFIG_FILE` in `main.py` to that file, then deploy. Verify secret-file availability on your plan. |
+| Railway | `railway.json` supplies the Docker build, but the service still needs a persistent volume and a securely provisioned configuration file before startup. Use a hosting method that can mount the file, or use the Docker/VPS route. |
+| Other platforms | Provide a long-running single container and persistent `DATA_DIR`, and securely mount a config file or complete interactive setup before starting. |
+
+Example **private secret-file contents** (replace both values, never commit this file):
+
+```json
+{"bot_token": "your-botfather-token", "owner_id": 123456789}
 ```
 
-In busy groups with several bots, direct a command to yours, e.g. `/help@your_bot_username`.
-
-## 🌍 Deploy anywhere
-
-The app is a long-running **worker** using Telegram long polling. It does not need an inbound web port. Run **one instance per bot token** and use persistent storage for `DATA_DIR`.
-
-| Platform | How to deploy |
-|:--|:--|
-| Docker / VPS | Follow Quick start on any Linux host with Docker and Compose. |
-| Railway | Deploy this GitHub repo with the included `railway.json`; add a persistent volume at `/data`, set `BOT_TOKEN`, `OWNER_ID` and `DATA_DIR=/data`, and run one replica. |
-| Render | Create a Docker background worker or use `render.yaml`; set `BOT_TOKEN` and `OWNER_ID`, attach a persistent disk at `/data`, and run one instance. Disk-capable plans may incur charges. |
-| AWS EC2 | Launch a Linux instance, install Docker and Compose, then follow Quick start. |
-| Google Compute Engine | Create a Linux VM, install Docker and Compose, then follow Quick start. |
-| Azure Virtual Machines | Create a Linux VM, install Docker and Compose, then follow Quick start. |
-| DigitalOcean / Oracle Cloud | Create a Linux server, install Docker and Compose, then follow Quick start. |
-
-Keep the data volume persistent across restarts and redeploys. Without it, group settings, warnings and game progress will be lost. SQLite and the in-memory game sessions are designed for a single process; multiple replicas can conflict or duplicate actions.
+`CONFIG_FILE` is blank by default, which reads `data/config.json`. On Render, for example, create a secret file and set `CONFIG_FILE` to its actual mounted path. Make sure the worker can read it. The `railway.json` and `render.yaml` files do not themselves provide credentials or make an interactive setup possible.
 
 ## 🔐 Operating advice
 
-- Keep `BOT_TOKEN` private, put it in environment variables, and revoke it through BotFather if exposed. Never commit `.env`.
-- The bot stores group IDs, group titles and membership status, user IDs, display names, opt-in subscriptions, warnings, settings, notes, filters, game balances and CAPTCHA state in SQLite. Make secure backups of `data/` and explain this processing to your group members.
-- Message text is inspected for enabled protection and filters, but ordinary chat history is not saved by this app. Notes, filters, rules and custom greetings are intentionally stored.
-- Give the bot only the Telegram admin rights it needs. Group admins should test CAPTCHA and moderation with consenting testers before enabling them broadly.
-- Anonymous-admin commands and channels-as-users are not supported. Permission-sensitive actions fail closed when Telegram cannot verify the invoking admin.
+- `data/config.json` contains your token in **plaintext**, protected by filesystem permissions, not encryption. Keep it and its backups private. Revoke the token through BotFather if exposed. Never commit a filled-in `main.py` or config file.
+- SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
+- Grant only the Telegram admin rights needed, and test locks, CAPTCHA, anti-raid and federation bans in consenting test groups first.
+- Anonymous-admin commands and channels-as-users are not supported. Only the features documented here are included; advanced Rose/GroupHelp features such as NSFW image detection and their full federation/role systems are not implemented.
 
 ## 🧪 Tests
 
@@ -258,23 +236,7 @@ pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-The tests use mocks and a temporary database. Live login, actual Telegram permissions, group events and message deletion require your own bot token and test group.
-
-## ❓ Troubleshooting
-
-**The bot is online but ignores normal messages.** Check privacy mode and whether the bot is a group administrator; remove and re-add after changing BotFather privacy settings.
-
-**Moderation says it cannot act.** Ensure both the invoking admin and the bot have the appropriate Telegram permission. The bot cannot moderate a group creator or another admin.
-
-**Someone is stuck in CAPTCHA.** Check the bot’s restrict-members permission and group defaults. A group admin can manually restore permissions; use a test group before enabling the feature.
-
-**Why is a group missing or marked unverified in the owner panel?** Telegram does not expose an exhaustive historical list. The bot learns groups from incoming messages and membership events; have someone send a message in the group, or add the bot again if it is not present. The panel is a best-effort registry.
-
-**Why did a broadcast reach fewer people than expected?** Only active groups that enabled owner ads or private users who subscribed are eligible. Telegram can reject a send, and opt-outs are rechecked before each message.
-
-**My group data vanished after redeploy.** Mount persistent storage at `DATA_DIR` and restore a secure backup of the SQLite database.
-
-**Is this a full clone of Rose or GroupHelp?** No. This project implements the features documented here; federations, advanced anti-raid, NSFW image scanning and many other features of those services are not included.
+Tests use mocks and temporary databases. Actual Telegram delivery, permissions, moderation and federation actions require your own bot and test groups.
 
 ---
 <div align="center">⚔️ An unofficial fan-made voyage. Your crew, your rules. 🏴‍☠️</div>

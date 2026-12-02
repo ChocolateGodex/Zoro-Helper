@@ -55,7 +55,7 @@ class OwnerTests(unittest.IsolatedAsyncioTestCase):
         bot=SimpleNamespace(send_message=AsyncMock(side_effect=send_message))
         self.z.wait_or_stop=AsyncMock(return_value=False)
         await self.z.run_broadcast(bot,'groups','Announcement',[-101,-102])
-        self.assertEqual(calls,[-101,1])  # second group opted out; owner receives status
+        self.assertEqual(calls,[-101,1])
         self.assertIn('1 sent',self.z.broadcast_status); self.assertIn('1 skipped',self.z.broadcast_status)
 
     async def test_private_broadcast_respects_unsubscribe(self):

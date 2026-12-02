@@ -136,7 +136,7 @@ class NewFeatures(unittest.IsolatedAsyncioTestCase):
         m=SimpleNamespace(left_chat_member=SimpleNamespace(id=50,is_bot=False,full_name='Nami'),reply_text=AsyncMock())
         u=SimpleNamespace(effective_message=m,effective_chat=SimpleNamespace(id=-1,title='Crew',type='supergroup'))
         await self.z.goodbyes(u,SimpleNamespace())
-        self.assertEqual(m.reply_text.call_args.args[0],'Bye Nami from Crew')
+        self.assertIn('Bye Nami from Crew',m.reply_text.call_args.args[0])
 
     async def test_temporary_ban_uses_duration(self):
         async def member(chat,uid):

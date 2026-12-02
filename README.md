@@ -27,6 +27,7 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 - Bans, temporary bans, kicks, mutes, temporary mutes, unbans, configurable warning modes and warning limits.
 - Delete, purge, pin, reports, blocked words, notes, keyword filters and group rules.
 - `/lock all` plus category locks for links, media, forwards, text, stickers, photos, videos, voice, documents and bots.
+- `/linkremover` and `/linkpreview` controls, plus consistently bordered bot replies.
 - Configurable anti-flood, optional anti-raid, and optional new-member math CAPTCHA.
 - Custom welcomes and goodbyes, with `{user}` and `{chat}` placeholders.
 - A private, bordered, button-driven help guide with one explanation per command.
@@ -40,7 +41,8 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 - Daily claims, hunts against fictional enemies, treasure, shop, inventory and gifts.
 - Opt-in player-versus-player `/attack` and `/steal`, plus `/protectme` shields.
 - Friendly `/fight` duels that the challenged player must accept.
-- Dice rolls, coin flips, free `/777` slots, rock-paper-scissors and quizzes.
+- Dice rolls, coin flips, free `/777` slots, rock-paper-scissors, quizzes, riddles and quick blackjack.
+- Timed pirate adventures, achievement badges, a choice picker and an oracle.
 - Group-local crews with captains and rankings, and native Telegram polls.
 
 Berries and all prizes are **fictional points only**: no real-money purchases, payouts or payment integration.
@@ -113,6 +115,8 @@ Use `/settings` in a group for inline toggles. Only group admins can change sett
 | `/admins` · `/members` · `/groupinfo` | List human admins, show the member count, or show group details. |
 | `/settitle NAME` · `/setdescription TEXT` | Admins with change-info rights can update group metadata. |
 | `/needed @channel` · `/needed off` · `/needed status` | Configure or inspect an optional channel membership requirement. |
+| `/linkremover on` · `/linkremover off` · `/linkremover status` | Control the group link lock for non-admin messages. |
+| `/linkpreview on` · `/linkpreview off` · `/linkpreview status` | Control link preview cards in the bot’s own group replies. |
 | `/lock TYPE` · `/unlock TYPE` · `/locks` | Set or inspect locks listed below. |
 | `/setflood 5 10` | Set the anti-flood message count and time window. |
 | `/setrules text` · `/rules` | Save and show group rules. |
@@ -131,6 +135,8 @@ Available lock types: `all`, `links`, `media`, `forwards`, `text`, `stickers`, `
 /lock links
 /locks
 ```
+
+`/linkremover` uses the same setting as `/lock links`. It deletes links from ordinary non-admin messages and non-admin commands when detected; Telegram limits, bot permissions and basic link detection still apply. `/linkpreview` controls previews **only for this bot’s own replies** in that group; it cannot remove preview cards from other people’s existing messages. Owner broadcasts keep their own explicit preview behavior.
 
 `/lock all` does not change Telegram's group-wide permission settings; it relies on the bot receiving and deleting messages. Admins and messages sent anonymously as the group are exempt. Other text/category locks inspect normal non-command messages. The bot lock removes newly added non-admin bots when it has permission. These mechanisms are best-effort, not a guarantee against every spam technique.
 
@@ -198,9 +204,14 @@ Everything in this game is fictional and confined to each Telegram group. Berrie
 | `/shop` · `/inventory` · `/give 100` | Buy collectibles, inspect them, or reply to gift Berries. |
 | `/dice` · `/roll` · `/flip` | Roll a die or flip a coin. |
 | `/777` | Free slot spin once per minute: matching symbols can win Berries. |
-| `/rps` · `/quiz` · `/fortune` | Play button games or read a fortune. |
+| `/rps` · `/quiz` · `/riddle` · `/fortune` | Play button games or read a fortune. |
+| `/blackjack` | A free quick hand: you stand on two cards and the dealer draws to 17. No wager is taken. |
+| `/choose A \| B` · `/8ball QUESTION` | Let the compass choose or ask the pirate oracle. |
+| `/achievements` | See automatically earned pirate badges. |
+| `/work` · `/fish` · `/voyage` · `/cook` · `/explore` | Complete timed adventures for fictional Berries and XP. |
+| `/mission` · `/scavenge` · `/rescue` · `/dig` · `/deliver` | More timed adventures with their own cooldowns. |
 
-Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Button games expire after five minutes and do not survive a restart.
+Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Adventure cooldowns are stored in SQLite and persist across restarts. Each activity has a separate cooldown. Button games expire after five minutes and do not survive a restart.
 
 ## 🚢 Crews and polls
 
@@ -253,6 +264,7 @@ Example **private secret-file contents** (replace both values, never commit this
 
 ## 🔐 Operating advice
 
+- Bot-authored text replies use a consistent border where space permits; Telegram-native polls, alert popups and the content of owner broadcasts are not reformatted.
 - `data/config.json` contains your token in **plaintext**, protected by filesystem permissions, not encryption. Keep it and its backups private. Revoke the token through BotFather if exposed. Never commit a filled-in `main.py` or config file.
 - SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, crew membership, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
 - Grant only the Telegram admin rights needed, and test locks, CAPTCHA, anti-raid and federation bans in consenting test groups first.

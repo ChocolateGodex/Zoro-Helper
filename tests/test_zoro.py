@@ -63,7 +63,7 @@ class ZoroTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.z.admin(bot,1,8,'can_restrict_members'))
         bot.get_chat_member.side_effect=BadRequest('test')
         self.assertFalse(await self.z.admin(bot,1,8))
-        self.assertTrue(await self.z.is_privileged(bot,1,8))  # Don't delete when role lookup fails.
+        self.assertTrue(await self.z.is_privileged(bot,1,8))
 
     async def test_warn_limit_bans_and_resets(self):
         msg=SimpleNamespace(text='/warn spam',reply_to_message=SimpleNamespace(from_user=SimpleNamespace(id=15)),reply_text=AsyncMock())

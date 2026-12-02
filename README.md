@@ -43,6 +43,7 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 - Friendly `/fight` duels that the challenged player must accept.
 - Dice rolls, coin flips, free `/777` slots, rock-paper-scissors, quizzes, riddles and quick blackjack.
 - Timed pirate adventures, achievement badges, a choice picker and an oracle.
+- A built-in bank of over 6,000 playable arithmetic puzzles, with five quiz commands.
 - Group-local crews with captains and rankings, and native Telegram polls.
 
 Berries and all prizes are **fictional points only**: no real-money purchases, payouts or payment integration.
@@ -205,13 +206,15 @@ Everything in this game is fictional and confined to each Telegram group. Berrie
 | `/dice` · `/roll` · `/flip` | Roll a die or flip a coin. |
 | `/777` | Free slot spin once per minute: matching symbols can win Berries. |
 | `/rps` · `/quiz` · `/riddle` · `/fortune` | Play button games or read a fortune. |
+| `/mathquiz` | A randomly selected pirate arithmetic puzzle from all categories. |
+| `/supplyquiz` · `/navquiz` · `/crewquiz` · `/sharequiz` | Play addition, subtraction, multiplication or division challenges. |
 | `/blackjack` | A free quick hand: you stand on two cards and the dealer draws to 17. No wager is taken. |
 | `/choose A \| B` · `/8ball QUESTION` | Let the compass choose or ask the pirate oracle. |
 | `/achievements` | See automatically earned pirate badges. |
 | `/work` · `/fish` · `/voyage` · `/cook` · `/explore` | Complete timed adventures for fictional Berries and XP. |
 | `/mission` · `/scavenge` · `/rescue` · `/dig` · `/deliver` | More timed adventures with their own cooldowns. |
 
-Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Adventure cooldowns are stored in SQLite and persist across restarts. Each activity has a separate cooldown. Button games expire after five minutes and do not survive a restart.
+Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Adventure cooldowns are stored in SQLite and persist across restarts. Each adventure has a separate cooldown. The five arithmetic quiz commands share a one-minute cooldown; a correct answer awards 40 Berries and 10 XP. Their question bank is embedded in `main.py`. Button games expire after five minutes and do not survive a restart.
 
 ## 🚢 Crews and polls
 
@@ -264,7 +267,7 @@ Example **private secret-file contents** (replace both values, never commit this
 
 ## 🔐 Operating advice
 
-- Bot-authored text replies use a consistent border where space permits; Telegram-native polls, alert popups and the content of owner broadcasts are not reformatted.
+- Bot-authored text replies use the `╔...╗`, `✦` and `────୨ৎ────` design where space permits; Telegram-native polls, alert popups and the content of owner broadcasts are not reformatted.
 - `data/config.json` contains your token in **plaintext**, protected by filesystem permissions, not encryption. Keep it and its backups private. Revoke the token through BotFather if exposed. Never commit a filled-in `main.py` or config file.
 - SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, crew membership, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
 - Grant only the Telegram admin rights needed, and test locks, CAPTCHA, anti-raid and federation bans in consenting test groups first.

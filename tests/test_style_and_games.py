@@ -24,7 +24,7 @@ class StyleAndGamesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.get(-1,'bot_link_previews'),'0')
         opts=u.effective_message.reply_text.call_args.kwargs['link_preview_options']
         self.assertTrue(opts.is_disabled)
-        self.assertIn('╭━━━',u.effective_message.reply_text.call_args.args[0])
+        self.assertIn('╔══════════════════════╗',u.effective_message.reply_text.call_args.args[0])
         u=self.update('/linkpreview on')
         await self.z.link_controls(u,SimpleNamespace(bot=self.bot,args=['on']))
         self.assertNotIn('link_preview_options',u.effective_message.reply_text.call_args.kwargs)
@@ -50,7 +50,7 @@ class StyleAndGamesTests(unittest.IsolatedAsyncioTestCase):
         m=SimpleNamespace(chat_id=-1,reply_text=AsyncMock())
         await self.z.reply(m,'Ahoy')
         text=m.reply_text.call_args.args[0]
-        self.assertTrue(text.startswith('╭━━━')); self.assertTrue(text.endswith('╰━━━━━━━━━━━━━━━━━━╯'))
+        self.assertTrue(text.startswith('╔══════════════════════╗')); self.assertTrue(text.endswith('────୨ৎ────'))
         long='x'*4090
         await self.z.reply(m,long)
         self.assertEqual(m.reply_text.call_args.args[0],long)

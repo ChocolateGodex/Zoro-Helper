@@ -40,6 +40,8 @@ class Database:
         CREATE TABLE IF NOT EXISTS fed_admins(fed_id TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(fed_id,user_id));
         CREATE TABLE IF NOT EXISTS fed_bans(fed_id TEXT NOT NULL, user_id INTEGER NOT NULL, reason TEXT NOT NULL, by_user INTEGER NOT NULL, created REAL NOT NULL, PRIMARY KEY(fed_id,user_id));
         CREATE TABLE IF NOT EXISTS fed_actions(fed_id TEXT NOT NULL, chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(fed_id,chat_id,user_id));
+        CREATE TABLE IF NOT EXISTS crews(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, owner_id INTEGER NOT NULL, created REAL NOT NULL, UNIQUE(chat_id,name));
+        CREATE TABLE IF NOT EXISTS crew_members(chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, crew_id INTEGER NOT NULL, joined REAL NOT NULL, PRIMARY KEY(chat_id,user_id));
 
         ''')
         self.db.commit()
@@ -364,6 +366,8 @@ class Zoro:
         self.flood=defaultdict(deque)
         self.raid_joins=defaultdict(deque)
         self.admin_cache={}
+        self.channel_cache={}
+        self.needed_notices={}
         self.games={}
         self.reports={}
         self.captcha_locks=defaultdict(asyncio.Lock)
@@ -581,31 +585,128 @@ class Zoro:
                 await asyncio.gather(self.broadcast_task,return_exceptions=True)
 
 
+    def help_keyboard(self,section='home'):
+        rows=[[('🛡 Moderation','help:mod'),('⚙️ Setup','help:setup')],
+              [('🔒 Protection','help:protection'),('👋 Greetings','help:greetings')],
+              [('🌐 Federations','help:fed'),('📜 Notes & filters','help:notes')],
+              [('⚔️ Hunt Down','help:hunt'),('🎲 Games','help:games')],
+              [('🚢 Crews & polls','help:crew'),('👑 Owner','help:owner')]]
+        if section!='home': rows.append([('⬅️ Back to menu','help:home')])
+        return buttons(rows)
+
+    def guide(self,section):
+        pages={
+        'home': ('⚔️ ZORO HELPER • FIELD GUIDE', [
+            'Ahoy, crewmate! Welcome to your private guide.',
+            'Choose a section below to explore commands.',
+            'Commands for moderation and games run in your group.',
+            'Berries and bounty are fictional game points.']),
+        'mod': ('🛡 MODERATION • KEEP THE CREW SAFE', [
+            '/ban [ID] [reason] — Ban a member.', '/tban [ID] 2h — Temporarily ban a member.',
+            '/unban ID — Allow a banned member to rejoin.', '/kick [ID] — Remove a member without a permanent ban.',
+            '/mute [ID] [10m] — Temporarily mute a member.', '/tmute [ID] 10m — Mute for a specified time.',
+            '/unmute [ID] — Restore group defaults.', '/warn [ID] [reason] — Give a warning.',
+            '/unwarn [ID] — Remove one warning.', '/warns [ID] — Show a member’s warnings.',
+            '/clearwarns [ID] — Remove all warnings.', '/del — Reply to delete one message.',
+            '/purge — Reply to the first message in a range of up to 100.', '/pin — Reply to pin a message.', '/unpin — Reply to unpin a message.', '/unpinall confirm — Unpin every message.',
+            '/report — Reply to flag a message for admins.', '/id — Show your ID or a replied user’s ID.', '/mywarns — Show your own warnings.', '/admins — List group admins.', '/members — Show the member count.', '/groupinfo — Show group details.',
+            '⚓ Reply to a member or provide their numeric ID. Required admin rights apply.']),
+        'setup': ('⚙️ SETUP • COMMAND THE SHIP', [
+            '/settings — Open inline group settings.', '/setrules text — Save your group rules.', '/rules — Show group rules.',
+            '/setwarnlimit 3 — Set the warning limit (1–10).', '/warnlimit 3 — Alternative warning-limit command.',
+            '/warning mode — Show the current warning action.', '/warning mode ban — Ban at the warning limit.',
+            '/warning mode mute — Mute for 30 minutes at the limit.', '/warning mode kick — Remove at the limit.',
+            '/setflood 5 10 — Set message count and time window.', '/settitle NAME — Change the group title.', '/setdescription TEXT — Change the group description.',
+            '⚓ Promote the bot with the permissions needed for your chosen tools.']),
+        'protection': ('🔒 PROTECTION • SECURE THE DECK', [
+            '/lock all — Delete non-admin messages, including commands.', '/unlock all — Switch the all-message lock off.',
+            '/lock links — Delete detected links.', '/lock media — Delete supported media.',
+            '/lock forwards — Delete forwards.', '/lock text — Delete ordinary text messages.',
+            '/lock stickers — Delete stickers.', '/lock photos — Delete photos.',
+            '/lock videos — Delete videos and animations.', '/lock voice — Delete voice and audio.',
+            '/lock documents — Delete files.', '/lock bots — Remove newly added bots.',
+            '/unlock TYPE — Turn a category off.', '/locks — Show the lock status.',
+            '/needed @channel — Require membership in a public channel.', '/needed off — Disable the channel requirement.',
+            '/needed status — Show the configured channel.', '⚓ Channel checks require bot admin access in the channel; failed checks do not delete messages.']),
+        'greetings': ('👋 GREETINGS • WELCOME ABOARD', [
+            '/setwelcome text — Save a welcome message.', '/welcome on — Enable welcomes.', '/welcome off — Disable welcomes.',
+            '/setgoodbye text — Save a goodbye message.', '/goodbye on — Enable goodbyes.', '/goodbye off — Disable goodbyes.',
+            'Use {user} for a member’s name and {chat} for the group name.',
+            '⚓ CAPTCHA and anti-raid can be switched on in /settings.']),
+        'notes': ('📜 NOTES & FILTERS • SHIP LOG', [
+            '/save name text — Store a note.', '/get name — Read a note.', '/notes — List saved notes.',
+            '/clear name — Delete a note.', '/filter word reply — Set a keyword reply.', '/filters — List keyword filters.',
+            '/stopfilter word — Remove a keyword filter.', '/block word — Block messages containing a word.',
+            '/unblock word — Remove a blocked word.', '/blocklist — View blocked words.',
+            '⚓ Filter and blocklist matching is case-insensitive substring matching.']),
+        'fed': ('🌐 FEDERATIONS • GRAND FLEET', [
+            '/newfed name — Create a federation and join it.', '/joinfed ID — Link this group to a federation.',
+            '/leavefed — Unlink this group; existing local bans remain.', '/finfo — Show federation details and ID.',
+            '/fedadmin ID — Authorize a federation moderator.', '/unfedadmin ID — Remove a federation moderator.',
+            '/fban [ID] [reason] — Share a ban across linked groups.', '/funban ID — Remove a federation ban.',
+            '/unfban ID — Alternative federation-unban command.', '/fbanlist — List recent federation bans.',
+            '⚓ A group admin must explicitly join a federation. Telegram permissions still apply.']),
+        'hunt': ('⚔️ HUNT DOWN • CHASE THE BOUNTY', [
+            '/joingame — Opt in to player-versus-player attacks.', '/leavegame — Opt out of attacks and theft.',
+            '/daily — Claim daily Berries and XP.', '/hunt — Hunt a fictional enemy.', '/treasure — Search for a chest.',
+            '/attack — Reply to an opted-in player to attack.', '/steal — Reply to an opted-in player to steal Berries.',
+            '/protectme — Activate your one-hour shield.', '/fight — Reply to offer an optional duel.',
+            '/rank — Show your bounty rank.', '/xp — Show your XP and level.', '/level — Show your level.',
+            '/profile — Display your pirate profile.', '/bounty — Display your bounty.', '/balance — Display your Berries.',
+            '/top [bounty|coins|xp] — View the leaderboard.', '⚓ PvP requires both players to opt in.']),
+        'games': ('🎲 GAMES • LUCK OF THE SEA', [
+            '/dice — Roll a six-sided die.', '/roll — Another way to roll a die.', '/flip — Flip a coin.',
+            '/777 — Spin the free slot machine for fictional Berries.', '/rps — Play rock-paper-scissors with buttons.',
+            '/quiz — Answer a pirate quiz.', '/duel — Challenge a player who can accept or decline.',
+            '/fortune — Read a pirate fortune.', '/shop — Browse collectible items.',
+            '/inventory — View your collectibles.', '/give 100 — Reply to gift Berries.',
+            '⚓ Berries cannot be bought, cashed out or exchanged for real money.']),
+        'crew': ('🚢 CREWS & POLLS • SAIL TOGETHER', [
+            '/createcrew NAME — Create a crew in this group.', '/joincrew NAME — Join an existing crew.',
+            '/crew — View your crew and members.', '/crews — List this group’s crews.',
+            '/leavecrew — Leave your crew.', '/disbandcrew — The captain can delete their crew.', '/crewleader — Show your crew captain.', '/crewstats — View combined crew bounty and XP.', '/crewrank — Rank crews by total bounty.', '/renamecrew NAME — Captain renames the crew.', '/crewkick — Captain replies to remove a crew member.',
+            '/createpoll Question | Option 1 | Option 2 — Create a Telegram poll.',
+            '/vote Question | Option 1 | Option 2 — Create a poll, then vote using Telegram’s buttons.',
+            '⚓ Crews are local to each group. Polls use Telegram’s native voting interface.']),
+        'owner': ('👑 OWNER • BOT CONTROL', [
+            '/owner — Open the bot-owner panel in private chat.',
+            'View known groups and bot statistics.',
+            'Send announcements to opted-in groups or subscribers.',
+            'Group admins can enable or disable owner ads in /settings.',
+            '⚓ Only the configured bot owner can open this panel.'])
+        }
+        title,lines=pages.get(section,pages['home'])
+        return '╔════════════════════╗\n'+title+'\n╚════════════════════╝\n\n'+'\n\n'.join(lines)+'\n\n━━━━━━━━━━━━━━━━━━━━'
+
+    async def show_help(self,message):
+        await message.reply_text(self.guide('home'),reply_markup=self.help_keyboard())
+
     async def start(self,update,context):
         username=context.bot.username
+        if update.effective_chat.type=='private' and getattr(context,'args',None)==['help']:
+            u=update.effective_user
+            if u: self.db.private_user(u.id,u.full_name)
+            await self.show_help(update.effective_message); return
         rows=[]
         if username: rows.append([InlineKeyboardButton('➕ Add me to your crew',url=f'https://t.me/{username}?startgroup=true')])
-        rows.append([InlineKeyboardButton('📚 Feature guide',callback_data='help:overview')])
+        if update.effective_chat.type=='private': rows.append([InlineKeyboardButton('📚 Open the guide',callback_data='help:home')])
+        elif username: rows.append([InlineKeyboardButton('📚 Open guide in DM',url=f'https://t.me/{username}?start=help')])
         if update.effective_chat.type=='private' and update.effective_user:
             u=update.effective_user; self.db.private_user(u.id,u.full_name)
             if u.id==self.owner_id: self.owner_state=None
             subscribed=self.db.subscription(u.id)
             rows.append([InlineKeyboardButton('🔕 Unsubscribe from announcements' if subscribed else '📩 Subscribe to announcements',callback_data='sub:off' if subscribed else 'sub:on')])
             if u.id==self.owner_id: rows.append([InlineKeyboardButton('👑 Owner panel',callback_data='owner:home')])
-        await update.effective_message.reply_text('⚔️ Ahoy! I’m Zoro Helper.\n\nI protect your crew, track bounties, and bring pirate games to the Grand Line. Add me to a group and use /help!',reply_markup=InlineKeyboardMarkup(rows))
+        await update.effective_message.reply_text('╔════════════════════╗\n⚔️ ZORO HELPER\n╚════════════════════╝\n\nAhoy, crewmate! Protect your crew, chase your bounty and sail the Grand Line.\n\n━━━━━━━━━━━━━━━━━━━━',reply_markup=InlineKeyboardMarkup(rows))
 
     async def help(self,update,context):
-        await update.effective_message.reply_text('📚 ZORO HELPER GUIDE\nChoose a section:',reply_markup=buttons([[('🛡 Moderation','help:mod'),('⚙️ Setup','help:setup')],[('🏴‍☠️ Games','help:games'),('📜 Notes & filters','help:notes')],[('🌐 Federations','help:fed')]]))
-
-    def guide(self,section):
-        return {
-          'overview':'⚔️ Zoro Helper combines group moderation, greetings, notes, filters, bounties and pirate mini-games. Use /help for the full guide.',
-          'mod':'🛡 MODERATION\nReply to a user or provide a numeric user ID:\n/ban [ID] [reason] · /unban ID · /kick [ID]\n/mute [ID] [10m|2h|1d] · /unmute [ID]\n/warn [ID] [reason] · /unwarn [ID] · /warns [ID]\n/del · /purge · /pin · /report (reply to a message)\n/id (reply or self)\n\nModerators need the relevant Telegram admin rights. Admins and the bot cannot be targeted.',
-          'setup':'⚙️ SETUP\n/settings — inline admin controls\n/setrules text · /rules\n/setwelcome text · /setgoodbye text\n/welcome on|off · /goodbye on|off\n/lock all|links|media|forwards and more · /unlock · /locks\n/warnlimit 1–10\n\nIn @BotFather, disable group privacy so locks, filters, and activity XP can see ordinary messages. Promote the bot with required rights. CAPTCHA applies to new users when enabled.',
-          'notes':'📜 NOTES & FILTERS\n/save name text · /get name · /notes · /clear name\n/filter word reply · /filters · /stopfilter word\n/block word · /unblock word · /blocklist\n\nNames and filter triggers are single words. Blocklisted text is deleted when possible.',
-          'games':'🏴‍☠️ HUNT DOWN\n/joingame · /leavegame · /daily · /hunt · /attack · /steal · /protectme\n/rank · /xp · /level · /profile · /top · /shop · /give\n/fight · /rps · /quiz · /dice · /flip · /777\n\nReply to a player to attack or steal. Both must opt in. Berries and bounties are fictional points.',
-          'fed':'🌐 FEDERATIONS\n/newfed name · /joinfed ID · /leavefed · /finfo\n/fedadmin ID · /unfedadmin ID · /fban (reply or ID) · /funban ID\n\nJoining a federation lets its authorized moderators share bans across consenting linked groups.'
-        }.get(section,'Use /help to choose a section.')
+        if update.effective_chat.type!='private':
+            username=context.bot.username
+            if username:
+                await update.effective_message.reply_text('📚 The guide is waiting in your private chat. Tap below to open it! ⚔️',reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('📚 Open help in DM',url=f'https://t.me/{username}?start=help')]]))
+            else: await update.effective_message.reply_text('📚 Open a private chat with this bot and send /help.')
+            return
+        await self.show_help(update.effective_message)
 
     def settings_keyboard(self,chat):
         keys=[('🔒 Lock all','lock_all'),('🔗 Links','lock_links'),('🖼 Media','lock_media'),('↪️ Forwards','lock_forwards'),('🌊 Anti-flood','antiflood'),('🚨 Anti-raid','antiraid'),('🧩 CAPTCHA','captcha'),('👋 Welcome','welcome_on'),('👋 Goodbye','goodbye_on'),('📣 Owner group ads','allow_ads')]
@@ -639,14 +740,103 @@ class Zoro:
                 await update.effective_message.reply_text('Usage: /setflood MESSAGES SECONDS (2–30 messages, 2–60 seconds).'); return
             self.db.set(chat,'flood_limit',args[0]); self.db.set(chat,'flood_window',args[1])
             await update.effective_message.reply_text(f'✅ Anti-flood set to {args[0]} messages in {args[1]} seconds.')
-        elif cmd=='warnlimit':
+        elif cmd in ('warnlimit','setwarnlimit'):
             if len(args)!=1 or not args[0].isdigit() or not 1<=int(args[0])<=10:
                 await update.effective_message.reply_text('Usage: /warnlimit 1–10'); return
             self.db.set(chat,'warn_limit',args[0]); await update.effective_message.reply_text(f'✅ Warning limit set to {args[0]}.')
 
+    async def warning_settings(self,update,context):
+        if not await self.require(update,context,'can_restrict_members'): return
+        m=update.effective_message; chat=update.effective_chat.id; args=[x.lower() for x in context.args]
+        if not args or args==['mode']:
+            await m.reply_text(f'⚠️ WARNING SETTINGS\n\nLimit: {self.db.get(chat,"warn_limit","3")}\nAction: {self.db.get(chat,"warn_mode","ban")}\n\n/warning mode ban|mute|kick\n/setwarnlimit 1–10'); return
+        if len(args)==2 and args[0]=='mode' and args[1] in ('ban','mute','kick'):
+            self.db.set(chat,'warn_mode',args[1]); await m.reply_text(f'✅ Warning action set to {args[1]}.'); return
+        await m.reply_text('Usage: /warning mode [ban|mute|kick]')
+
     async def rules(self,update,context):
         if not is_group(update): await update.effective_message.reply_text('Use /rules in a group.'); return
         await update.effective_message.reply_text('📜 CREW RULES\n\n'+self.db.get(update.effective_chat.id,'rules',DEFAULT_RULES))
+
+    async def group_tools(self,update,context):
+        if not is_group(update): await update.effective_message.reply_text('Use this command in a group.'); return
+        m=update.effective_message; chat=update.effective_chat.id; user=update.effective_user
+        cmd=m.text.split()[0].split('@')[0][1:].lower(); args=context.args
+        if cmd=='mywarns':
+            if user: await m.reply_text(f'⚠️ You have {self.db.warnings(chat,user.id)} warning(s).')
+            return
+        if cmd=='groupinfo':
+            try:
+                info=await context.bot.get_chat(chat); count=await context.bot.get_chat_member_count(chat)
+                await m.reply_text(f'🏴‍☠️ GROUP INFO\n\nName: {info.title or "Group"}\nID: {chat}\nMembers: {count}\nType: {info.type}')
+            except TelegramError: await m.reply_text('Could not retrieve group information.')
+            return
+        if cmd=='members':
+            try: await m.reply_text(f'👥 Group members: {await context.bot.get_chat_member_count(chat)}')
+            except TelegramError: await m.reply_text('Could not retrieve the member count.')
+            return
+        if cmd=='admins':
+            try:
+                admins=await context.bot.get_chat_administrators(chat)
+                names=[('👑 ' if x.status=='creator' else '🛡 ')+x.user.full_name for x in admins if not x.user.is_bot]
+                await m.reply_text('🛡 GROUP ADMINS\n\n'+('\n'.join(names)[:3500] if names else 'No human admins found.'))
+            except TelegramError: await m.reply_text('Could not retrieve the admin list.')
+            return
+        permission='can_pin_messages' if cmd in ('unpin','unpinall') else 'can_change_info'
+        if not await self.require(update,context,permission): return
+        try:
+            if cmd=='unpin':
+                if not m.reply_to_message: await m.reply_text('Reply to the pinned message with /unpin.'); return
+                await context.bot.unpin_chat_message(chat,m.reply_to_message.message_id)
+                await m.reply_text('📌 Message unpinned.')
+            elif cmd=='unpinall':
+                if args!=['confirm']: await m.reply_text('This will unpin every message in the group. Use /unpinall confirm to proceed.'); return
+                await context.bot.unpin_all_chat_messages(chat); await m.reply_text('📌 All group messages unpinned.')
+            elif cmd=='settitle':
+                text=' '.join(args).strip()
+                if not 1<=len(text)<=128: await m.reply_text('Usage: /settitle NEW NAME (1–128 characters).'); return
+                await context.bot.set_chat_title(chat,text); await m.reply_text('✅ Group title updated.')
+            elif cmd=='setdescription':
+                text=' '.join(args).strip()
+                if not 1<=len(text)<=255: await m.reply_text('Usage: /setdescription TEXT (1–255 characters).'); return
+                await context.bot.set_chat_description(chat,text); await m.reply_text('✅ Group description updated.')
+        except TelegramError: await m.reply_text('Telegram could not complete that action. Check my admin rights and group type.')
+
+    async def needed(self,update,context):
+        if not await self.require(update,context): return
+        m=update.effective_message; chat=update.effective_chat.id; args=context.args
+        if not args or (len(args)==1 and args[0].lower()=='status'):
+            value=self.db.get(chat,'needed_channel','')
+            await m.reply_text('📣 Required channel: '+(value or 'off')+'\nUsage: /needed @channel | /needed off | /needed status'); return
+        if len(args)!=1: await m.reply_text('Usage: /needed @channel | /needed off | /needed status'); return
+        value=args[0].lower()
+        if value=='off':
+            self.db.set(chat,'needed_channel',''); self.channel_cache.clear(); await m.reply_text('✅ Channel requirement disabled.'); return
+        if not re.fullmatch(r'@[a-z][a-z0-9_]{4,31}',value):
+            await m.reply_text('Use a public channel username, for example /needed @mychannel.'); return
+        try:
+            channel=await context.bot.get_chat(value)
+            if channel.type!='channel': await m.reply_text('That username does not identify a channel.'); return
+            botmember=await context.bot.get_chat_member(channel.id,context.bot.id)
+            if botmember.status not in ('administrator','creator'):
+                await m.reply_text('Make this bot an admin in the channel first so it can check membership.'); return
+        except TelegramError:
+            await m.reply_text('Cannot access that channel. Make this bot a channel admin, then try again.'); return
+        self.db.set(chat,'needed_channel',value); self.channel_cache.clear()
+        await m.reply_text(f'✅ Channel requirement set to {value}. Non-admin messages will be deleted when membership can be checked and is missing.')
+
+    async def channel_member(self,bot,channel,uid):
+        key=(channel,uid); now=time.monotonic(); cached=self.channel_cache.get(key)
+        if cached and cached[1]>now: return cached[0]
+        try:
+            member=await bot.get_chat_member(channel,uid)
+            allowed=(member.status in ('creator','administrator','member') or (member.status=='restricted' and bool(getattr(member,'is_member',False))))
+        except TelegramError:
+            # Do not penalize users if the bot loses channel permissions or Telegram is unavailable.
+            return None
+        self.channel_cache[key]=(allowed,now+30)
+        if len(self.channel_cache)>10000: self.channel_cache={k:v for k,v in self.channel_cache.items() if v[1]>now}
+        return allowed
 
     async def locks(self,update,context):
         if not await self.require(update,context): return
@@ -726,10 +916,20 @@ class Zoro:
                 await m.reply_text(f'⚠️ Warning {count}/{limit} for user {uid}.\nReason: {reason}')
                 if count>=limit:
                     try:
-                        await context.bot.ban_chat_member(chat,uid); self.db.clear_warns(chat,uid)
-                        await m.reply_text('🚫 Warning limit reached: user banned.')
+                        mode=self.db.get(chat,'warn_mode','ban')
+                        if mode=='mute':
+                            async with self.captcha_locks[(chat,uid)]:
+                                await context.bot.restrict_chat_member(chat,uid,ChatPermissions(can_send_messages=False),until_date=datetime.now(timezone.utc)+timedelta(minutes=30))
+                                self.db.del_captcha(chat,uid)
+                        elif mode=='kick':
+                            await context.bot.ban_chat_member(chat,uid,until_date=datetime.now(timezone.utc)+timedelta(seconds=60))
+                            await context.bot.unban_chat_member(chat,uid,only_if_banned=True)
+                        elif mode=='ban': await context.bot.ban_chat_member(chat,uid)
+                        else: raise ValueError('Invalid warning mode; ask an admin to configure it again.')
+                        self.db.clear_warns(chat,uid)
+                        await m.reply_text(f'🚨 Warning limit reached: {mode} applied.')
                     except TelegramError:
-                        await m.reply_text('Could not ban at the warning limit. Check my restrict-members permission; warnings were kept.')
+                        await m.reply_text('Could not apply the warning action. Check my restrict-members permission; warnings were kept.')
         except ValueError as e: await m.reply_text(str(e))
         except TelegramError: await m.reply_text('Telegram could not complete that action. Check my admin permissions and the target’s status.')
 
@@ -983,6 +1183,21 @@ class Zoro:
         if self.db.cooldown(chat,user.id,'last_xp',now,30)==0: self.db.award(chat,user.id,xp=2)
         admin=await self.is_privileged(context.bot,chat,user.id)
         if admin: return
+        channel=self.db.get(chat,'needed_channel','')
+        if channel:
+            member=await self.channel_member(context.bot,channel,user.id)
+            if member is False:
+                try:
+                    await m.delete()
+                except TelegramError:
+                    return
+                key=(chat,user.id); clock=time.monotonic()
+                if clock-self.needed_notices.get(key,-1000)>=60:
+                    self.needed_notices[key]=clock
+                    if len(self.needed_notices)>10000: self.needed_notices={k:v for k,v in self.needed_notices.items() if clock-v<60}
+                    try: await context.bot.send_message(chat_id=chat,text=f'📣 {user.full_name}, please join {channel} before messaging this group.')
+                    except TelegramError: pass
+                return
         reason=None
         if self.db.get(chat,'lock_links','0')=='1':
             ents=list(m.entities or [])+list(m.caption_entities or [])
@@ -1014,6 +1229,89 @@ class Zoro:
         for word,reply in self.db.texts('filters',chat):
             if word in low:
                 await m.reply_text(reply); break
+
+    async def crews(self,update,context):
+        if not is_group(update): await update.effective_message.reply_text('Use crew commands in a group.'); return
+        user=update.effective_user
+        if not user or user.is_bot: return
+        m=update.effective_message; chat=update.effective_chat.id; uid=user.id
+        cmd=m.text.split()[0].split('@')[0][1:].lower(); name=' '.join(context.args).strip()
+        membership=self.db.db.execute('SELECT c.* FROM crews c JOIN crew_members cm ON cm.crew_id=c.id WHERE cm.chat_id=? AND cm.user_id=?',(chat,uid)).fetchone()
+        if cmd=='createcrew':
+            if membership: await m.reply_text('You are already in a crew. Leave it first.'); return
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 _-]{1,29}',name):
+                await m.reply_text('Use /createcrew NAME with 2–30 letters, numbers, spaces, underscores or hyphens.'); return
+            if self.db.db.execute('SELECT COUNT(*) FROM crews WHERE chat_id=?',(chat,)).fetchone()[0]>=100:
+                await m.reply_text('This group already has the maximum of 100 crews.'); return
+            try:
+                with self.db.db:
+                    cur=self.db.db.execute('INSERT INTO crews(chat_id,name,owner_id,created) VALUES (?,?,?,?)',(chat,name,uid,time.time()))
+                    self.db.db.execute('INSERT INTO crew_members VALUES (?,?,?,?)',(chat,uid,cur.lastrowid,time.time()))
+            except sqlite3.IntegrityError: await m.reply_text('That crew name is already taken.'); return
+            self.db.player(chat,uid,user.full_name)
+            await m.reply_text(f'🚢 Crew created: {name}! Captain: {user.full_name}.'); return
+        if cmd=='joincrew':
+            if membership: await m.reply_text('You are already in a crew. Leave it first.'); return
+            if not name: await m.reply_text('Usage: /joincrew NAME'); return
+            crew=self.db.db.execute('SELECT * FROM crews WHERE chat_id=? AND name=? COLLATE NOCASE',(chat,name)).fetchone()
+            if not crew: await m.reply_text('Crew not found. Try /crews.'); return
+            count=self.db.db.execute('SELECT COUNT(*) FROM crew_members WHERE crew_id=?',(crew['id'],)).fetchone()[0]
+            if count>=50: await m.reply_text('That crew already has 50 members.'); return
+            self.db.db.execute('INSERT INTO crew_members VALUES (?,?,?,?)',(chat,uid,crew['id'],time.time())); self.db.db.commit()
+            self.db.player(chat,uid,user.full_name)
+            await m.reply_text(f'⚓ {user.full_name} joined {crew["name"]}!'); return
+        if cmd=='crewrank':
+            rows=self.db.db.execute('SELECT c.name,COALESCE(SUM(p.bounty),0) AS total FROM crews c LEFT JOIN crew_members cm ON cm.crew_id=c.id LEFT JOIN players p ON p.chat_id=cm.chat_id AND p.user_id=cm.user_id WHERE c.chat_id=? GROUP BY c.id ORDER BY total DESC,c.name LIMIT 10',(chat,)).fetchall()
+            await m.reply_text('🏆 CREW BOUNTY RANKINGS\n\n'+('\n'.join(f'{i}. {r["name"]} — {r["total"]:,}' for i,r in enumerate(rows,1)) if rows else 'No crews yet.')); return
+        if cmd=='crews':
+            rows=self.db.db.execute('SELECT c.name,COUNT(cm.user_id) AS n FROM crews c LEFT JOIN crew_members cm ON cm.crew_id=c.id WHERE c.chat_id=? GROUP BY c.id ORDER BY c.name LIMIT 100',(chat,)).fetchall()
+            text='🚢 GROUP CREWS\n\n'+('\n'.join(f'• {r["name"]} — {r["n"]}/50' for r in rows) if rows else 'No crews yet. Start one with /createcrew NAME.')
+            await m.reply_text(text[:4000]); return
+        if not membership: await m.reply_text('You are not in a crew. Use /createcrew or /joincrew.'); return
+        if cmd=='crew':
+            rows=self.db.db.execute('SELECT cm.user_id,p.name FROM crew_members cm LEFT JOIN players p ON p.chat_id=cm.chat_id AND p.user_id=cm.user_id WHERE cm.crew_id=? ORDER BY cm.joined',(membership['id'],)).fetchall()
+            lines=[('👑 ' if r['user_id']==membership['owner_id'] else '⚔️ ')+(r['name'] or str(r['user_id'])) for r in rows]
+            await m.reply_text(f'🚢 {membership["name"]}\n━━━━━━━━━━━━━━━━━━━━\n'+'\n'.join(lines)[:3500]); return
+        if cmd=='crewleader':
+            row=self.db.db.execute('SELECT name FROM players WHERE chat_id=? AND user_id=?',(chat,membership['owner_id'])).fetchone()
+            await m.reply_text(f'👑 Captain of {membership["name"]}: {row[0] if row else membership["owner_id"]}'); return
+        if cmd=='crewstats':
+            r=self.db.db.execute('SELECT COUNT(*) AS n,COALESCE(SUM(p.bounty),0) AS bounty,COALESCE(SUM(p.xp),0) AS xp FROM crew_members cm LEFT JOIN players p ON p.chat_id=cm.chat_id AND p.user_id=cm.user_id WHERE cm.crew_id=?',(membership['id'],)).fetchone()
+            await m.reply_text(f'📊 {membership["name"]}\nMembers: {r["n"]}/50\nTotal bounty: {r["bounty"]:,}\nTotal XP: {r["xp"]:,}'); return
+        if cmd=='renamecrew':
+            if uid!=membership['owner_id']: await m.reply_text('Only the captain can rename this crew.'); return
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 _-]{1,29}',name): await m.reply_text('Usage: /renamecrew NEW NAME (2–30 simple characters).'); return
+            try:
+                self.db.db.execute('UPDATE crews SET name=? WHERE id=?',(name,membership['id'])); self.db.db.commit()
+            except sqlite3.IntegrityError: await m.reply_text('That crew name is already taken.'); return
+            await m.reply_text(f'✅ Crew renamed to {name}.'); return
+        if cmd=='crewkick':
+            if uid!=membership['owner_id']: await m.reply_text('Only the captain can remove a crew member.'); return
+            target=m.reply_to_message.from_user if m.reply_to_message else None
+            if not target or target.id==uid: await m.reply_text('Reply to a crew member to remove them from the crew.'); return
+            cur=self.db.db.execute('DELETE FROM crew_members WHERE crew_id=? AND user_id=?',(membership['id'],target.id)); self.db.db.commit()
+            await m.reply_text('⚓ Member removed from crew.' if cur.rowcount else 'That user is not in your crew.'); return
+        if cmd=='leavecrew':
+            if uid==membership['owner_id']: await m.reply_text('Captains cannot leave their crew. Use /disbandcrew to delete it.'); return
+            self.db.db.execute('DELETE FROM crew_members WHERE chat_id=? AND user_id=?',(chat,uid)); self.db.db.commit()
+            await m.reply_text('⚓ You left your crew.'); return
+        if cmd=='disbandcrew':
+            if uid!=membership['owner_id']: await m.reply_text('Only the captain can disband this crew.'); return
+            with self.db.db:
+                self.db.db.execute('DELETE FROM crew_members WHERE crew_id=?',(membership['id'],))
+                self.db.db.execute('DELETE FROM crews WHERE id=?',(membership['id'],))
+            await m.reply_text('🗑 Crew disbanded.'); return
+
+    async def create_poll(self,update,context):
+        if not is_group(update): await update.effective_message.reply_text('Create polls inside a group.'); return
+        m=update.effective_message; raw=' '.join(context.args)
+        parts=[part.strip() for part in raw.split('|')]
+        if len(parts)<3 or len(parts)>11 or not 1<=len(parts[0])<=300 or any(not 1<=len(opt)<=100 for opt in parts[1:]):
+            await m.reply_text('Usage: /createpoll Question | Option 1 | Option 2 [| more options]\nUse 2–10 options. Members vote with Telegram’s poll buttons.'); return
+        if len(set(x.casefold() for x in parts[1:]))!=len(parts)-1:
+            await m.reply_text('Poll options must be different.'); return
+        try: await context.bot.send_poll(chat_id=update.effective_chat.id,question=parts[0],options=parts[1:],is_anonymous=True)
+        except TelegramError: await m.reply_text('Could not create the poll. Check my group permissions.'); return
 
     async def pirate(self,update,context):
         if not is_group(update): await update.effective_message.reply_text('Set sail in a group to play.'); return
@@ -1126,7 +1424,13 @@ class Zoro:
             await q.message.reply_text('✅ Announcements '+('enabled.' if data=='sub:on' else 'disabled.'))
             return
         if data.startswith('help:'):
-            await q.answer(); await q.message.reply_text(self.guide(data.split(':',1)[1])); return
+            if not chat or chat.type!='private':
+                await q.answer('Open /help in a private chat with me.',show_alert=True); return
+            section=data.split(':',1)[1]
+            await q.answer()
+            try: await q.edit_message_text(self.guide(section),reply_markup=self.help_keyboard(section))
+            except TelegramError: pass
+            return
         if data.startswith('set:'):
             if not chat or chat.type not in ('group','supergroup') or not await self.admin(context.bot,chat.id,user.id):
                 await q.answer('Group admins only.',show_alert=True); return
@@ -1263,14 +1567,19 @@ def main():
     app.add_handler(CommandHandler('owner',bot.owner_home))
     app.add_handler(CommandHandler('help',bot.help))
     app.add_handler(CommandHandler('settings',bot.settings))
-    app.add_handler(CommandHandler(['setrules','setwelcome','setgoodbye','welcome','goodbye','warnlimit','setflood'],bot.save_setting))
+    app.add_handler(CommandHandler(['setrules','setwelcome','setgoodbye','welcome','goodbye','warnlimit','setwarnlimit','setflood'],bot.save_setting))
     app.add_handler(CommandHandler('rules',bot.rules))
+    app.add_handler(CommandHandler('warning',bot.warning_settings))
+    app.add_handler(CommandHandler('needed',bot.needed))
     app.add_handler(CommandHandler(['lock','unlock','locks'],bot.locks))
     app.add_handler(CommandHandler(['newfed','joinfed','leavefed','finfo','fedadmin','unfedadmin','fban','funban','unfban','fbanlist'],bot.federation))
     app.add_handler(CommandHandler(['ban','tban','unban','kick','mute','tmute','unmute','warn','unwarn','warns','clearwarns','del','purge','pin'],bot.moderation))
     app.add_handler(CommandHandler(['save','get','clear','notes','filter','filters','stopfilter','block','unblock','blocklist'],bot.content))
     app.add_handler(CommandHandler('report',bot.report))
     app.add_handler(CommandHandler('id',bot.user_id))
+    app.add_handler(CommandHandler(['groupinfo','members','admins','mywarns','unpin','unpinall','settitle','setdescription'],bot.group_tools))
+    app.add_handler(CommandHandler(['createcrew','joincrew','crew','crews','leavecrew','disbandcrew','crewstats','crewrank','renamecrew','crewkick','crewleader'],bot.crews))
+    app.add_handler(CommandHandler(['vote','createpoll'],bot.create_poll))
     app.add_handler(CommandHandler(['profile','balance','bounty','top','daily','hunt','treasure','inventory','shop','rps','quiz','duel','fight','roll','dice','flip','fortune','give','joingame','leavegame','attack','steal','protectme','rank','xp','level','777'],bot.pirate))
     app.add_handler(CallbackQueryHandler(bot.callbacks))
     app.add_handler(ChatMemberHandler(bot.member_changed,ChatMemberHandler.CHAT_MEMBER))

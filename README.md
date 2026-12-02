@@ -24,11 +24,13 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 
 ### 🛡️ Keep the crew safe
 
-- Bans, temporary bans, kicks, mutes, temporary mutes, unbans, warnings and warning limits.
+- Bans, temporary bans, kicks, mutes, temporary mutes, unbans, configurable warning modes and warning limits.
 - Delete, purge, pin, reports, blocked words, notes, keyword filters and group rules.
 - `/lock all` plus category locks for links, media, forwards, text, stickers, photos, videos, voice, documents and bots.
 - Configurable anti-flood, optional anti-raid, and optional new-member math CAPTCHA.
 - Custom welcomes and goodbyes, with `{user}` and `{chat}` placeholders.
+- A private, bordered, button-driven help guide with one explanation per command.
+- Optional public-channel membership checks, plus group information and admin utilities.
 - **Federations** that let consenting groups share federation bans.
 - Inline group settings and a private owner panel for statistics, known groups and opt-in announcements.
 
@@ -39,6 +41,7 @@ Zoro Helper is an original, multi-group Telegram bot inspired by the kinds of to
 - Opt-in player-versus-player `/attack` and `/steal`, plus `/protectme` shields.
 - Friendly `/fight` duels that the challenged player must accept.
 - Dice rolls, coin flips, free `/777` slots, rock-paper-scissors and quizzes.
+- Group-local crews with captains and rankings, and native Telegram polls.
 
 Berries and all prizes are **fictional points only**: no real-money purchases, payouts or payment integration.
 
@@ -66,7 +69,7 @@ docker compose logs -f zoro-helper
 
 The setup wizard privately asks for your **BotFather token** and **numeric owner ID**. It writes `data/config.json` with restrictive file permissions. Do not commit or share that file. The same `data/` folder also stores your SQLite database.
 
-Open your bot in Telegram and press `/start`. Open `/owner` privately as the configured owner. In a group, use `/help` and `/settings`.
+Open your bot in Telegram and press `/start`. Open `/owner` privately as the configured owner. In a group, use `/help` and `/settings`. `/help` displays a button that opens the full guide in private chat; tap Start if prompted.
 
 ### 3. Run directly with Python instead
 
@@ -103,9 +106,13 @@ Use `/settings` in a group for inline toggles. Only group admins can change sett
 | `/tban 2h` | Reply to temporarily ban for `m`, `h` or `d`. |
 | `/mute 10m` · `/tmute 10m` · `/unmute` | Temporarily mute or restore group default permissions. `/mute` defaults to 30 minutes. |
 | `/warn reason` · `/unwarn` · `/warns` · `/clearwarns` | Manage per-group warnings. |
-| `/warnlimit 3` | Set the warning threshold from 1 to 10. At the limit the bot attempts a ban; warnings are cleared only on success. |
-| `/del` · `/purge` · `/pin` | Reply to delete, purge up to 100 message IDs, or pin. |
-| `/report` · `/id` | Reply to report to admins; show a user ID. |
+| `/warnlimit 3` · `/setwarnlimit 3` | Set the warning threshold from 1 to 10. |
+| `/warning mode` · `/warning mode ban` | View or set the warning action: `ban`, `mute` (30 minutes) or `kick`. Defaults to ban; warnings are cleared only after a successful action. |
+| `/del` · `/purge` · `/pin` · `/unpin` | Reply to delete, purge up to 100 message IDs, pin, or unpin. `/unpinall confirm` unpins all messages. |
+| `/report` · `/id` · `/mywarns` | Reply to report to admins, show a user ID, or show your warnings. |
+| `/admins` · `/members` · `/groupinfo` | List human admins, show the member count, or show group details. |
+| `/settitle NAME` · `/setdescription TEXT` | Admins with change-info rights can update group metadata. |
+| `/needed @channel` · `/needed off` · `/needed status` | Configure or inspect an optional channel membership requirement. |
 | `/lock TYPE` · `/unlock TYPE` · `/locks` | Set or inspect locks listed below. |
 | `/setflood 5 10` | Set the anti-flood message count and time window. |
 | `/setrules text` · `/rules` | Save and show group rules. |
@@ -137,6 +144,10 @@ Available lock types: `all`, `links`, `media`, `forwards`, `text`, `stickers`, `
 | Owner group ads | Off | Permit opt-in announcements from the bot owner. |
 
 Anti-flood and anti-raid counters are in memory and reset on restart. Anti-raid can affect legitimate newcomers during a busy period, so test it before enabling. CAPTCHA requires restrict-members permission: on success the group defaults are restored; on timeout the bot tries to remove the member and allow rejoining. A manual `/mute` cancels their pending CAPTCHA. Admins should review any stuck restrictions after permission or network failures.
+
+### Optional channel requirement
+
+A group admin can use `/needed @channel` for a **public** channel. Make Zoro Helper an administrator of that channel first, and give it permission to delete messages in the group. The bot checks non-admin **ordinary messages** (not commands) and deletes a message if Telegram confirms the sender has not joined. Membership results are cached for up to 30 seconds; checks fail open if Telegram is unavailable or the bot loses channel access. This is a basic membership gate, not a guarantee of complete enforcement.
 
 ### Notes, filters and blocked words
 
@@ -191,6 +202,26 @@ Everything in this game is fictional and confined to each Telegram group. Berrie
 
 Ordinary group messages can earn 2 XP at most once every 30 seconds per user per group. `/hunt` has a 10-minute cooldown and `/treasure` a two-hour cooldown. Duels have a 10-minute cooldown for participants. Shop items are collectibles, not power-ups. Button games expire after five minutes and do not survive a restart.
 
+## 🚢 Crews and polls
+
+Crews belong to one group. Each person can join one crew per group; names are case-insensitive and limited to 2–30 simple characters. A group can have up to 100 crews and each crew up to 50 members.
+
+```text
+/createcrew Straw Hats      # create a crew and become its captain
+/joincrew Straw Hats        # join a crew
+/crew                       # view members
+/crews                      # list group crews
+/crewleader                 # show your captain
+/crewstats                  # total crew bounty and XP
+/crewrank                   # rank crews by their members' total bounty
+/renamecrew New Name        # captain renames the crew
+/crewkick                   # captain replies to remove a member
+/leavecrew                  # leave (captains must disband instead)
+/disbandcrew                # captain deletes the crew and memberships
+```
+
+Create a Telegram-native anonymous poll using `/createpoll Question | Option 1 | Option 2`. `/vote` accepts the same format. Telegram displays the poll buttons; players vote using those buttons. Use 2–10 different options.
+
 ## 👑 Owner panel
 
 After setup, open a private chat as the configured owner and send `/owner`:
@@ -223,7 +254,7 @@ Example **private secret-file contents** (replace both values, never commit this
 ## 🔐 Operating advice
 
 - `data/config.json` contains your token in **plaintext**, protected by filesystem permissions, not encryption. Keep it and its backups private. Revoke the token through BotFather if exposed. Never commit a filled-in `main.py` or config file.
-- SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
+- SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, crew membership, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
 - Grant only the Telegram admin rights needed, and test locks, CAPTCHA, anti-raid and federation bans in consenting test groups first.
 - Anonymous-admin commands and channels-as-users are not supported. Only the features documented here are included; advanced Rose/GroupHelp features such as NSFW image detection and their full federation/role systems are not implemented.
 

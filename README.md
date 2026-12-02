@@ -71,12 +71,12 @@ Open your bot in Telegram and press `/start`. Open `/owner` privately as the con
 ### 3. Run directly with Python instead
 
 ```bash
-python -m pip install 'python-telegram-bot[job-queue]==21.11.1'
+python -m pip install -r requirements.txt
 python main.py --setup
 python main.py
 ```
 
-Python 3.10+ is required. The first normal interactive run also offers setup if no configuration exists. An unattended process cannot answer the wizard: run `--setup` first or provision a private configuration file.
+Python 3.10+ is required. The bot uses an asyncio background task for CAPTCHA expiry, so the optional `job-queue` extra is not needed. The first normal interactive run also offers setup if no configuration exists. An unattended process cannot answer the wizard: run `--setup` first or provision a private configuration file.
 
 **Alternative:** locally edit `BOT_TOKEN` and `OWNER_ID` at the top of `main.py`, then run it. `DATA_DIR` defaults to `./data`. Never publish or commit a file containing your real token; the wizard is safer for a public repository. `CONFIG_FILE` can be set to a securely mounted JSON file when a hosting provider supplies secret files.
 
@@ -226,6 +226,14 @@ Example **private secret-file contents** (replace both values, never commit this
 - SQLite stores group/user IDs, display names, group settings, notes, filters, warnings, game balances, federation bans, subscriptions and CAPTCHA state. Secure backups and explain the processing to group members. Ordinary chat history is inspected when required but is not stored by this app.
 - Grant only the Telegram admin rights needed, and test locks, CAPTCHA, anti-raid and federation bans in consenting test groups first.
 - Anonymous-admin commands and channels-as-users are not supported. Only the features documented here are included; advanced Rose/GroupHelp features such as NSFW image detection and their full federation/role systems are not implemented.
+
+## 🛠 Wispbyte and similar panels
+
+1. Upload the latest `main.py` and `requirements.txt` from this repository. Preserve your existing `data/` directory and your locally configured credentials.
+2. In the panel's startup settings, set **Python file** to `main.py` and **requirements file** to `requirements.txt`. Remove `telegram` and any separately specified `python-telegram-bot` entries from the panel's extra Python packages so the pinned dependency in `requirements.txt` is used. The unrelated PyPI package named `telegram` is not required.
+3. Restart the server. The updated bot does not require the optional JobQueue package for CAPTCHA expiry.
+
+If an older `main.py` still reports `No JobQueue set up`, update the file first. As a workaround for that older version, configure the panel to install `python-telegram-bot[job-queue]==21.11.1` instead of plain `python-telegram-bot` and restart. Do not post your bot token in logs or screenshots.
 
 ## 🧪 Tests
 

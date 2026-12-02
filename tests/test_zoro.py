@@ -157,6 +157,6 @@ class ZoroTests(unittest.IsolatedAsyncioTestCase):
         from telegram.ext import Application, CommandHandler
         app=Application.builder().token('123456:fake').build()
         app.add_handler(CommandHandler(['ban','mute','warn'],self.z.moderation))
-        self.assertIsNotNone(app.job_queue)
+        self.assertIsNotNone(app)
 
 if __name__=='__main__': unittest.main()

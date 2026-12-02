@@ -358,6 +358,7 @@ class Zoro:
         self.owner_id=owner_id
         self.owner_state=None
         self.broadcast_task=None
+        self.captcha_task=None
         self.broadcast_stop=asyncio.Event()
         self.broadcast_status='Idle'
         self.flood=defaultdict(deque)
@@ -549,7 +550,29 @@ class Zoro:
             try: await bot.send_message(chat_id=self.owner_id,text='Broadcast stopped after an internal error. Check logs.')
             except TelegramError: pass
 
+    async def start_background(self,app):
+        # Use asyncio rather than the optional PTB JobQueue/APScheduler extra.
+        if self.captcha_task is None or self.captcha_task.done():
+            self.captcha_task=asyncio.create_task(self.captcha_loop(app.bot),name='zoro-captcha-expiry')
+
+    async def captcha_loop(self,bot,initial_delay=10,interval=20):
+        context=SimpleNamespace(bot=bot)
+        await asyncio.sleep(initial_delay)
+        while True:
+            try:
+                await self.captcha_expire(context)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # One transient error must not permanently stop CAPTCHA expiry.
+                log.exception('CAPTCHA expiry check failed; retrying on the next pass')
+            await asyncio.sleep(interval)
+
     async def stop_background(self,app):
+        if self.captcha_task is not None:
+            self.captcha_task.cancel()
+            await asyncio.gather(self.captcha_task,return_exceptions=True)
+            self.captcha_task=None
         if self.broadcast_task and not self.broadcast_task.done():
             self.broadcast_stop.set()
             try: await asyncio.wait_for(self.broadcast_task,timeout=5)
@@ -1234,7 +1257,7 @@ def main():
         get_configuration(data,setup=True); return
     token,owner_id=get_configuration(data)
     bot=Zoro(Database(data/'zoro.sqlite3'),owner_id)
-    app=Application.builder().token(token).concurrent_updates(False).post_stop(bot.stop_background).build()
+    app=Application.builder().token(token).concurrent_updates(False).post_init(bot.start_background).post_stop(bot.stop_background).build()
     app.add_handler(MessageHandler(filters.ChatType.GROUPS,bot.track_group_update),group=-1)
     app.add_handler(CommandHandler('start',bot.start))
     app.add_handler(CommandHandler('owner',bot.owner_home))
@@ -1256,7 +1279,6 @@ def main():
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS,bot.joins),group=0)
     app.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER,bot.goodbyes),group=0)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND,bot.observe),group=1)
-    app.job_queue.run_repeating(bot.captcha_expire,interval=20,first=10)
     app.run_polling(allowed_updates=Update.ALL_TYPES,drop_pending_updates=False)
 
 
